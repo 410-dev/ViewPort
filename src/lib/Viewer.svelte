@@ -306,6 +306,7 @@
 
   // ---- editing
   let editing = $state(false);
+  let editStartMs = $state(0);
   let canEditVideo = $state(false);
   api
     .editSupport()
@@ -322,6 +323,8 @@
       return;
     }
     video?.pause();
+    // The editor opens where the video was.
+    editStartMs = b.kind === "video" && video ? video.currentTime * 1000 : 0;
     if (slideshow) toggleSlideshow();
     editing = true;
   }
@@ -595,6 +598,62 @@
   let segments = $state<LoopSegment[]>([]);
   let activeSeg = $state<LoopSegment | null>(null);
   let showLoops = $state(false);
+
+  // ---- playback speed: the dock's slider, and holding the picture to play faster
+  let showSpeed = $state(false);
+  /** Speed chosen in the dock; kept for the next videos while this viewer is open. */
+  let rate = $state(1);
+  /** A held press is playing the video at `hold_rate`. */
+  let holding = $state(false);
+  let holdTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The video was paused when the hold began, and pauses again when it ends. */
+  let holdPaused = false;
+  const vs = $derived(prefs.app?.viewer);
+  const rateMin = $derived(Math.max(0.0625, vs?.rate_min ?? 0.25));
+  const rateMax = $derived(Math.max(rateMin, vs?.rate_max ?? 5));
+  const holdRate = $derived(Math.min(16, Math.max(0.0625, vs?.hold_rate ?? 2)));
+  const ratePresets = $derived((vs?.rate_presets ?? [2, 3]).filter((r) => r > 0 && r <= 16));
+  const fmtRate = (r: number) => `${Math.round(r * 100) / 100}x`;
+
+  function setRate(r: number) {
+    rate = Math.min(16, Math.max(0.0625, r));
+  }
+
+  // `defaultPlaybackRate` too: loading the next video resets the speed to it.
+  $effect(() => {
+    if (!video) return;
+    const r = holding ? holdRate : rate;
+    video.defaultPlaybackRate = rate;
+    video.playbackRate = r;
+  });
+
+  function armHold() {
+    cancelHold();
+    if (cur?.kind !== "video" || !video) return;
+    holdTimer = setTimeout(() => {
+      holdTimer = undefined;
+      if (!video || !gesture || gesture.moved || gesture.pinched) return;
+      holding = true;
+      // The press is no swipe any more, and its release no tap.
+      gesture.swipe = false;
+      cancelTap();
+      holdPaused = video.paused;
+      if (holdPaused) video.play().catch(() => {});
+    }, vs?.hold_ms ?? 450);
+  }
+
+  function cancelHold() {
+    clearTimeout(holdTimer);
+    holdTimer = undefined;
+  }
+
+  function endHold() {
+    cancelHold();
+    if (!holding) return;
+    holding = false;
+    if (holdPaused) video?.pause();
+    holdPaused = false;
+  }
   let markA = $state<number | null>(null);
   let markB = $state<number | null>(null);
   let segLabel = $state("");
@@ -891,6 +950,7 @@
         if (immersive.on) immersive.on = false;
         else if (showInfo) showInfo = false;
         else if (showLoops) showLoops = false;
+        else if (showSpeed) showSpeed = false;
         else if (slideshow) slideshow = false;
         else close();
       });
@@ -966,10 +1026,11 @@
   let tapTimer: ReturnType<typeof setTimeout> | undefined;
   let lastPointerType = "mouse";
   let hudWasShown = false;
-  // Set while a press outside the loop panel closes it (its capture listener runs first).
+  // Set while a press outside the loop or speed panel closes it (its capture listener runs first).
   let loopsDismissed = false;
   function dismissLoops() {
     showLoops = false;
+    showSpeed = false;
     loopsDismissed = true;
     setTimeout(() => (loopsDismissed = false));
   }
@@ -997,7 +1058,7 @@
   /** Tap-to-advance is off: a tap on the picture or video hides the controls and keeps
    *  them hidden (no timer) until the next touch. Not for the tap that brought them up. */
   function tapHidesHud() {
-    if (!hudWasShown || showLoops) return;
+    if (!hudWasShown || showLoops || showSpeed) return;
     clearTimeout(hudTimer);
     hud = false;
   }
@@ -1033,7 +1094,9 @@
         pinched: false,
         swipe: !onControls,
       };
+      if (!onControls && (e.pointerType !== "mouse" || e.button === 0)) armHold();
     } else if (pointers.size === 2 && zoomable) {
+      endHold();
       pinch = { dist: distance(), scale: zoom.scale };
       if (gesture) gesture.pinched = true;
       cancelTap();
@@ -1053,6 +1116,7 @@
     if (gesture && !gesture.moved && Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) > 8) {
       gesture.moved = true;
       cancelTap();
+      cancelHold();
     }
     if (pinch && pointers.size === 2) {
       const [a, b] = [...pointers.values()];
@@ -1092,6 +1156,11 @@
     if (pointers.size > 0 || !gesture) return;
     const g = gesture;
     gesture = null;
+    cancelHold();
+    if (holding) {
+      endHold();
+      return;
+    }
     if (g.pinched) {
       pull = 0;
       shrink = 1;
@@ -1187,12 +1256,12 @@
     clearTimeout(hudTimer);
     // Not while the loop panel is open: hiding the controls there made a press on the seek
     // bar count as a press outside the panel, which closed it.
-    hudTimer = setTimeout(() => (hud = showLoops), 2000);
+    hudTimer = setTimeout(() => (hud = showLoops || showSpeed), 2000);
   }
 
   // The loop panel kept the controls up; once it closes they hide again as usual.
   $effect(() => {
-    if (!showLoops) untrack(poke);
+    if (!showLoops && !showSpeed) untrack(poke);
   });
 
   onMount(() => {
@@ -1207,6 +1276,7 @@
     document.removeEventListener("visibilitychange", onVisibility);
     for (const timer of retryTimers.values()) clearTimeout(timer);
     clearTimeout(hudTimer);
+    clearTimeout(holdTimer);
     clearTimeout(tapTimer);
     clearTimeout(slideTimer);
     clearTimeout(resizeTimer);
@@ -1242,6 +1312,7 @@
     onpointerup={onPointerUp}
     onpointercancel={onPointerUp}
     ondblclick={onDoubleClick}
+    oncontextmenu={(e) => cur?.kind === "video" && e.preventDefault()}
   >
     <!-- Keyed by id, so an image sliding in keeps its element: no reload, no flash. -->
     <div class="strip" class:sliding style:transform="translate({swipe}px, {pull}px) scale({shrink})" style:--slide-ms="{slideMs()}ms">
@@ -1403,6 +1474,39 @@
     </div>
   {/if}
 
+  {#if showSpeed && cur?.kind === "video" && !immersive.on}
+    <div
+      class="speed"
+      role="presentation"
+      transition:pop={{ base: "translateX(-50%)" }}
+      use:dismiss={{ onclose: dismissLoops, keep: () => [dockEl], ignore: onVideoControls }}
+      onpointerdown={(e) => e.stopPropagation()}
+      onpointerup={(e) => e.stopPropagation()}
+    >
+      <span class="speed-val tabular">{fmtRate(rate)}</span>
+      <input
+        class="speed-range"
+        type="range"
+        min={rateMin}
+        max={rateMax}
+        step="0.05"
+        value={rate}
+        aria-label={t("viewer.speed")}
+        oninput={(e) => setRate(Number(e.currentTarget.value))}
+      />
+      <button class="btn sm" class:primary={rate === 1} onclick={() => setRate(1)} title={t("viewer.speedReset")}>1x</button>
+      {#each ratePresets as r (r)}
+        <button class="btn sm" class:primary={rate === r} onclick={() => setRate(r)}>{fmtRate(r)}</button>
+      {/each}
+    </div>
+  {/if}
+
+  {#if holding}
+    <div class="hold-badge" role="status" transition:pop={{ base: "translateX(-50%)" }}>
+      <Icon name="fastForward" size={14} />{t("viewer.holdSpeed", { n: Math.round(holdRate * 100) / 100 })}
+    </div>
+  {/if}
+
   {#if showInfo && id !== undefined && !immersive.on}
     <!-- Tapping beside the panel closes it, and never reaches the picture or the arrows. -->
     <div
@@ -1492,7 +1596,15 @@
     {#if cur?.kind === "video" || onpop}
       <span class="tools">
         {#if cur?.kind === "video"}
-          <button class="hb" class:on={showLoops} onclick={() => (showLoops = !showLoops)} title={t("viewer.loops")}><Icon name="loop" size={15} /></button>
+          <button class="hb" class:on={showLoops} onclick={() => ((showLoops = !showLoops), (showSpeed = false))} title={t("viewer.loops")}><Icon name="loop" size={15} /></button>
+          <button
+            class="hb rate"
+            class:on={showSpeed || rate !== 1}
+            aria-expanded={showSpeed}
+            onclick={() => ((showSpeed = !showSpeed), (showLoops = false))}
+            title={t("viewer.speed")}
+            aria-label={t("viewer.speed")}>{fmtRate(rate)}</button
+          >
           <button class="hb" class:on={pinned} aria-pressed={pinned} onclick={togglePin} title={t("viewer.pinControls")} aria-label={t("viewer.pinControls")}
             ><Icon name="pin" size={15} /></button
           >
@@ -1544,7 +1656,7 @@
     </div>
   {/if}
   {#if editing && cur}
-    <Editor brief={cur} src={cur.kind === "video" ? src(cur.id) : imageSrc(cur)} poster={thumbUrl(cur.id)} keys={settings.keys} onclose={() => (editing = false)} onsaved={edited} />
+    <Editor brief={cur} src={cur.kind === "video" ? src(cur.id) : imageSrc(cur)} poster={thumbUrl(cur.id)} keys={settings.keys} startMs={editStartMs} onclose={() => (editing = false)} onsaved={edited} />
   {/if}
   {#if prefs.app?.viewer.show_nav_buttons ?? true}
     <button class="nav prev" class:visible={showHud} onclick={() => go(-1)} aria-label={t("viewer.prev")}><Icon name="chevronLeft" size={26} /></button>
@@ -1726,6 +1838,64 @@
     /* A landscape phone has less room than the list's own height. */
     max-height: calc(100% - var(--above-dock) - 16px);
     overflow-y: auto;
+  }
+  .speed {
+    position: absolute;
+    left: 50%;
+    bottom: var(--above-dock);
+    z-index: 3;
+    transform: translateX(-50%);
+    width: min(460px, calc(100% - 32px));
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: var(--radius-pill);
+    background: rgb(23 25 31 / 0.94);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border);
+    font-size: 13px;
+    color: #e6e8ee;
+  }
+  .speed-val {
+    min-width: 44px;
+    text-align: right;
+    font-weight: 600;
+  }
+  .speed-range {
+    flex: 1;
+    min-width: 0;
+    accent-color: var(--accent);
+    touch-action: none;
+  }
+  .speed .btn {
+    flex: none;
+  }
+  .hb.rate {
+    width: auto;
+    min-width: 34px;
+    padding: 0 8px;
+    border-radius: var(--radius-pill);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .hold-badge {
+    position: absolute;
+    left: 50%;
+    top: calc(env(safe-area-inset-top, 0px) + 64px);
+    z-index: 3;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    border-radius: var(--radius-pill);
+    background: rgb(0 0 0 / 0.6);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    pointer-events: none;
   }
   .loops-head {
     display: flex;

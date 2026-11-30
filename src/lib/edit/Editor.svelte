@@ -22,6 +22,7 @@
     src,
     poster,
     keys,
+    startMs = 0,
     onclose,
     onsaved,
   }: {
@@ -32,6 +33,8 @@
     poster?: string;
     /** The bundle's key bindings (undo, redo). */
     keys?: KeyBindings;
+    /** Where a video opens (ms of the original): the viewer's position. */
+    startMs?: number;
     onclose: () => void;
     /** Saved: `id` holds the result (a new item for a copy). */
     onsaved: (id: number, mode: SaveMode) => void;
@@ -320,9 +323,12 @@
     natH = v.videoHeight;
     duration = isFinite(v.duration) ? v.duration * 1000 : (brief.duration_ms ?? 0);
     blocks = [{ a: 0, b: duration, key: nextKey++ }];
-    // Android's WebView shows nothing until a frame is decoded: ask for the first one.
-    v.currentTime = 0.001;
     refit();
+    const start = untrack(() => startMs);
+    // Android's WebView shows nothing until a frame is decoded: ask for one (the first, or
+    // the frame the viewer was showing).
+    if (start > 0 && start < duration) seekPos(start);
+    else v.currentTime = 0.001;
   }
 
   // ---- loop segments: drawn in lanes on the cut track, and offered as cut spans

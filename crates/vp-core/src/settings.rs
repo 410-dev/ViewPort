@@ -707,6 +707,16 @@ pub struct ViewerSettings {
     /// Videos: the transport buttons stay on screen (moved to the bottom centre) while the
     /// other controls hide. Toggled from the viewer.
     pub pin_controls: bool,
+    /// Videos: holding a finger (or the mouse button) on the picture plays at `hold_rate`
+    /// until let go.
+    pub hold_rate: f64,
+    /// How long a press must be held before it speeds the video up.
+    pub hold_ms: u32,
+    /// Range of the video speed slider in the viewer's controls.
+    pub rate_min: f64,
+    pub rate_max: f64,
+    /// Speeds offered as buttons beside the slider (next to the reset to 1x).
+    pub rate_presets: Vec<f64>,
     /// Touch screens: tapping the image goes to the next item.
     pub tap_to_advance: bool,
     /// Touch screens: swiping an item up marks it as a favorite.
@@ -784,6 +794,11 @@ impl Default for ViewerSettings {
             show_nav_buttons: true,
             show_name: false,
             pin_controls: false,
+            hold_rate: 2.0,
+            hold_ms: 450,
+            rate_min: 0.25,
+            rate_max: 5.0,
+            rate_presets: vec![2.0, 3.0],
             tap_to_advance: true,
             swipe_favorite_up: true,
             swipe_favorite_down: true,

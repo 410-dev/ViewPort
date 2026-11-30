@@ -415,6 +415,11 @@ export interface AppSettings {
     show_nav_buttons: boolean;
     show_name: boolean;
     pin_controls: boolean;
+    hold_rate: number;
+    hold_ms: number;
+    rate_min: number;
+    rate_max: number;
+    rate_presets: number[];
     tap_to_advance: boolean;
     swipe_favorite_up: boolean;
     swipe_favorite_down: boolean;

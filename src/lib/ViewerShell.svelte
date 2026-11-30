@@ -107,6 +107,9 @@
   /** Panes on their way out: kept at their size, clipped by their shrinking slot, against
    * the far side (`end`) along `rows` (a vertical shrink). */
   let leaving = $state<{ keys: number[]; size: Map<number, { w: number; h: number }>; end: boolean; rows: boolean } | null>(null);
+  /** The divider (by id) being dragged, and whether letting go now starts switching mode. */
+  let dragAt = $state<string | null>(null);
+  let wouldSwitch = $state(false);
   /** The divider (by id) whose menu is open. */
   let menuAt = $state<string | null>(null);
   const inners: Record<number, HTMLDivElement> = {};
@@ -256,12 +259,15 @@
     const a0 = get(0);
     const pair = a0 + get(1);
     let gone: 0 | 1 | null = null;
+    dragAt = d.id;
+    wouldSwitch = false;
     const move = (ev: PointerEvent) => {
       const x = Math.min(pair, Math.max(0, a0 + (along(ev) - from) / room));
       set(0, x);
       set(1, pair - x);
       gone = x < pair * closeBelow ? 0 : pair - x < pair * closeBelow ? 1 : null;
       closing = gone === null ? [] : [...keysOf(gone)];
+      wouldSwitch = d.root && gone === null && tiles.some((x) => x.size > switchAt);
     };
     const up = () => {
       el.removeEventListener("pointermove", move);
@@ -269,6 +275,8 @@
       el.removeEventListener("pointercancel", up);
       frozen = null;
       closing = [];
+      dragAt = null;
+      wouldSwitch = false;
       if (gone !== null) return void collapse(d, gone);
       if (!d.root) return;
       const big = tiles.find((x) => x.size > switchAt);
@@ -637,6 +645,8 @@
       onpointerdown={(e) => drag(e, d)}
       ondblclick={() => animate().then(() => equalAt(d))}
     >
+      <!-- Fills from the middle to both ends while letting go would start switching mode. -->
+      <span class="fill" class:on={dragAt === d.id && wouldSwitch} aria-hidden="true"></span>
       <button
         class="more"
         class:on={menuAt === d.id}
@@ -845,6 +855,26 @@
   .divider:hover::after,
   .divider:active::after {
     background: var(--accent-line);
+  }
+  .fill {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+    transform: scaleY(0);
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      transform calc(var(--t-med) * 2) var(--ease),
+      opacity var(--t-med) var(--ease);
+  }
+  .divider.h .fill {
+    transform: scaleX(0);
+  }
+  .divider .fill.on {
+    transform: none;
+    opacity: 1;
   }
   /* The divider's menu button, on the middle of the line. */
   .more {
