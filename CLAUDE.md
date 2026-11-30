@@ -223,6 +223,31 @@ npm run tauri android build -- --apk --target aarch64          # 릴리즈. 디�
   `vp-db/src/tests.rs`(실제 SQLite 검색) 양쪽에 케이스를 추가한다.
 - 코드 주석·식별자는 영어, 문서(README, ARCHITECTURE)와 UI 기본 로케일은 한국어.
 
+### 빌드·앱 테스트는 Mac(`hoyounsong@m1max`)에서
+
+Windows가 아닌 환경(원격 Linux 세션 등)에서 작업할 때는 **APK 빌드와 Android 앱 테스트를 Mac에서 한다**. 64 GB·10코어라
+처음부터 빌드해도 8분 안팎이고, Android SDK·NDK(`29.0.14206865`)·JDK(zulu-21)·Rust `aarch64-linux-android` 타깃·
+에뮬레이터가 이미 있다. 원격 Linux 컨테이너는 느리고 GTK가 없어 `src-tauri`도 빌드되지 않는다
+(그곳에서는 `cargo test --workspace --exclude viewport`).
+
+- 접속: `ssh hoyounsong@m1max '<명령>'`(Tailscale). **이 호스트의 ssh는 원격 명령이 실패해도 늘 0으로 끝난다** — 종료 코드로
+  판단하지 말고 출력 표지(`BUILD_OK`, `echo RUNNING` 등)를 grep한다. 원격 셸은 zsh이고 PATH에 `/opt/homebrew/bin`·`~/.cargo/bin`이
+  없을 수 있으니 명령 앞에서 export한다. adb는 `~/Library/Android/sdk/platform-tools/adb`.
+- 소스: `~/tmp/viewport-build`(이 저장소의 클론). 먼저 `main`에 push한 뒤 거기서 `git pull`(없으면 `git clone`)한다.
+- 빌드: `nohup ~/tmp/viewport-build/scripts/build-android-mac.sh > ~/tmp/vp-build.log 2>&1 &` 후 로그의 `BUILD_OK`를 기다린다.
+  결과는 `~/tmp/ViewPort.apk`. `keystore.properties`가 없으면 `VP_SIGN_KS`(기본 `~/tmp/vp-debug.jks`, 비밀번호 `android`,
+  SHA-256 `44144da8…0b98c92`) 키로 서명한다. 릴리즈 키(`619e672c…`)는 Windows에만 있으므로, 다른 키로 서명된 앱이 깔린
+  기기·에뮬레이터에는 업데이트가 안 된다(테스트 에뮬레이터에서는 `adb uninstall com.viewport.app` 후 설치. 사용자 기기에서는 묻는다).
+- 에뮬레이터: AVD `vptest2`(android-35 google_apis arm64, pixel_7, 1080×2400). `vptest`는 잠금 화면 PIN이 있어 쓰지 않는다.
+  `nohup emulator -avd vptest2 -no-snapshot -no-audio -no-boot-anim &` → `adb wait-for-device` → `sys.boot_completed`.
+  `/sdcard/Pictures/vpt`에 테스트 이미지·영상이 있다. 시간 확인용 영상은 `ffmpeg -f lavfi -i testsrc2=size=720x1280:rate=30:duration=60`
+  (왼쪽 위에 재생 시각·프레임 번호가 찍힘)으로 만들어 push한다. 앱을 새로 깔면 라이브러리는 UI로 만든다(새 번들 → 앱 폴더 →
+  여기에 만들기, 폴더 추가 → 내부 저장소 › Pictures › vpt).
+- 확인: 스크린샷은 Mac에서 `adb exec-out screencap -p > x.png; sips -Z 800 x.png`로 줄여 가져온다(좌표는 ×3). 누른 채 유지하는
+  동작은 `adb shell input motionevent DOWN/MOVE/UP x y`로 나눠 중간에 캡처하고, 애니메이션은 `screenrecord` + `ffmpeg -vf fps=60,crop=…`
+  + `tile`로 중간 프레임을 본다. 에뮬레이터는 소프트웨어 디코딩이라 2배속 이상 영상은 실제 배속보다 느리게 측정된다(약 1.5배).
+- 끝나면 `adb emu kill`. 업로드는 이 세션의 `scripts/upload-temp.py`로 하거나, Mac에서 APK를 `scp`로 가져와 올린다.
+
 ### Android 테스트는 에뮬레이터로
 
 Android에 영향이 있는 변경(UI·애니메이션·제스처·미디어 로딩·네이티브 기능)은 데스크톱 브라우저 확인으로 끝내지 않고
@@ -251,7 +276,7 @@ Android에 영향이 있는 변경(UI·애니메이션·제스처·미디어 로
 
 1. `cargo test --workspace`와 `npm run check` 통과 확인.
 2. `main`에 커밋하고 `git push origin main`.
-3. APK 빌드(위 'APK 빌드 요령', 릴리즈 + `--target aarch64`, 샌드박스 밖에서)와 MSI 빌드
+3. APK 빌드(위 'APK 빌드 요령', 릴리즈 + `--target aarch64`, 샌드박스 밖에서. Windows가 아니면 Mac에서 — 위 '빌드·앱 테스트는 Mac에서')와 MSI 빌드(Windows에서만)
    (`npm run tauri build -- --bundles msi`). 둘 다 `npm run build`로 같은 `.svelte-kit`을 만들므로 **동시에 돌리지 말고 하나씩** 돌린다(백그라운드는 괜찮음). APK 서명 인증서 SHA-256을 확인한다.
 4. **APK만** temp.hysong.dev에 올리고 링크를 사용자에게 알린다(MSI는 올리지 않고 `target/release/bundle/msi/` 경로만 알림):
    `python -I scripts/upload-temp.py src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk ViewPort-<버전>.apk 3`
