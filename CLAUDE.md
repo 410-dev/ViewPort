@@ -128,7 +128,7 @@ Cargo 워크스페이스(`crates/*` + `src-tauri`), edition 2024.
   (`res/xml/network_security_config.xml`, 디버그는 `src/debug`의 같은 파일이 전부 허용). 애니메이션·미디어 확인은 디버그가 아닌 릴리즈 빌드로, 에뮬레이터에서 한다(아래 'Android 테스트는 에뮬레이터로').
   APK 빌드는 아래 'APK 빌드 요령'을 따른다.
 
-### APK 빌드 요령 (Windows)
+### APK 빌드 요령 (Windows — 예전 방식, Windows 기기는 이제 없다. 지금은 아래 Mac 섹션을 따른다)
 
 환경 변수 네 개를 같은 셸에서 맞춘 뒤 빌드한다(PowerShell):
 
@@ -235,9 +235,12 @@ Windows가 아닌 환경(원격 Linux 세션 등)에서 작업할 때는 **APK �
   없을 수 있으니 명령 앞에서 export한다. adb는 `~/Library/Android/sdk/platform-tools/adb`.
 - 소스: `~/tmp/viewport-build`(이 저장소의 클론). 먼저 `main`에 push한 뒤 거기서 `git pull`(없으면 `git clone`)한다.
 - 빌드: `nohup ~/tmp/viewport-build/scripts/build-android-mac.sh > ~/tmp/vp-build.log 2>&1 &` 후 로그의 `BUILD_OK`를 기다린다.
-  결과는 `~/tmp/ViewPort.apk`. `keystore.properties`가 없으면 `VP_SIGN_KS`(기본 `~/tmp/vp-debug.jks`, 비밀번호 `android`,
-  SHA-256 `44144da8…0b98c92`) 키로 서명한다. 릴리즈 키(`619e672c…`)는 Windows에만 있으므로, 다른 키로 서명된 앱이 깔린
-  기기·에뮬레이터에는 업데이트가 안 된다(테스트 에뮬레이터에서는 `adb uninstall com.viewport.app` 후 설치. 사용자 기기에서는 묻는다).
+  결과는 `~/tmp/ViewPort.apk`. `keystore.properties`가 없으면 **Mac의 표준 Android 디버그 키**(`~/.android/debug.keystore`,
+  비밀번호 `android`, `CN=Android Debug`, SHA-256 `186fa628…3a329048`)로 서명한다. 사용자 휴대폰에 깔린 앱이 이 키로 서명돼 있어
+  그래야 덮어 설치(업그레이드)가 된다. **다른 키로 서명하지 않는다** — 원격 Linux 세션의 `/root/debug.jks`(`CN=ViewPort Debug`,
+  `44144da8…`)는 따로 만든 키라 업그레이드가 거부된다. 다른 세션에서 빌드했다면 서명되지 않은 APK를 Mac으로 옮겨 이 키로 서명한다.
+  Windows 릴리즈 키(`619e672c…`, 위 'APK 빌드 요령')는 더 이상 쓰지 않는다. 올리기 전에 `apksigner verify --print-certs`로
+  SHA-256이 `186fa628…`인지 확인한다.
 - 에뮬레이터: AVD `vptest2`(android-35 google_apis arm64, pixel_7, 1080×2400). `vptest`는 잠금 화면 PIN이 있어 쓰지 않는다.
   `nohup emulator -avd vptest2 -no-snapshot -no-audio -no-boot-anim &` → `adb wait-for-device` → `sys.boot_completed`.
   `/sdcard/Pictures/vpt`에 테스트 이미지·영상이 있다. 시간 확인용 영상은 `ffmpeg -f lavfi -i testsrc2=size=720x1280:rate=30:duration=60`
@@ -276,7 +279,7 @@ Android에 영향이 있는 변경(UI·애니메이션·제스처·미디어 로
 
 1. `cargo test --workspace`와 `npm run check` 통과 확인.
 2. `main`에 커밋하고 `git push origin main`.
-3. APK 빌드(위 'APK 빌드 요령', 릴리즈 + `--target aarch64`, 샌드박스 밖에서. Windows가 아니면 Mac에서 — 위 '빌드·앱 테스트는 Mac에서')와 MSI 빌드(Windows에서만)
+3. APK 빌드(릴리즈 + `--target aarch64`. Mac에서 — 위 '빌드·앱 테스트는 Mac에서', 서명은 Mac 디버그 키 `186fa628…`)와 MSI 빌드(Windows가 있을 때만)
    (`npm run tauri build -- --bundles msi`). 둘 다 `npm run build`로 같은 `.svelte-kit`을 만들므로 **동시에 돌리지 말고 하나씩** 돌린다(백그라운드는 괜찮음). APK 서명 인증서 SHA-256을 확인한다.
 4. **APK만** temp.hysong.dev에 올리고 링크를 사용자에게 알린다(MSI는 올리지 않고 `target/release/bundle/msi/` 경로만 알림):
    `python -I scripts/upload-temp.py src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk ViewPort-<버전>.apk 3`
