@@ -597,6 +597,15 @@
   // ---- loop segments
   let segments = $state<LoopSegment[]>([]);
   let activeSeg = $state<LoopSegment | null>(null);
+  /**
+   * Sequence mode: the segments play one after another from their starts, in time order, then
+   * round again. Off, the chosen segment repeats. A segment marked "auto" (repeated when the
+   * video opens) and sequence mode exclude each other, so a video opens in sequence mode
+   * unless one of its segments is marked.
+   */
+  let sequence = $state(true);
+  /** The segments in playing (and listing) order: by start, then end. */
+  const ordered = $derived([...segments].sort((a, b) => a.start_ms - b.start_ms || a.end_ms - b.end_ms || a.id - b.id));
   let showLoops = $state(false);
 
   // ---- playback speed: the dock's slider, and holding the picture to play faster
@@ -666,12 +675,15 @@
     const vid = videoId;
     segments = [];
     activeSeg = null;
+    sequence = true;
     markA = markB = null;
     if (vid === null) return;
     api.loopSegments(vid).then((list) => {
       if (videoId !== vid) return;
       segments = list;
-      activeSeg = list.find((x) => x.autoplay) ?? null;
+      const auto = list.find((x) => x.autoplay) ?? null;
+      sequence = !auto;
+      activeSeg = auto ?? (untrack(() => ordered).find(usable) ?? null);
       if (activeSeg && video && video.readyState > 0) seekToSegment(activeSeg);
     });
   });
@@ -685,6 +697,40 @@
 
   function seekToSegment(seg: LoopSegment) {
     if (video && usable(seg)) video.currentTime = seg.start_ms / 1000;
+  }
+
+  /** The segment after `seg` in sequence order (the first again after the last). */
+  function nextSegment(seg: LoopSegment): LoopSegment | null {
+    const list = ordered.filter(usable);
+    if (!list.length) return null;
+    const i = list.findIndex((x) => x.id === seg.id);
+    return list[(i + 1) % list.length];
+  }
+
+  /** Sequence mode after a seek outside the playing segment: the segment holding `t`, or else
+   * the next one to start after it (the first again past the last). */
+  function segmentFor(t: number): LoopSegment | null {
+    const list = ordered.filter(usable);
+    const ms = t * 1000;
+    return list.find((x) => ms >= x.start_ms && ms < x.end_ms) ?? list.find((x) => x.start_ms > ms) ?? list[0] ?? null;
+  }
+
+  function toggleSequence() {
+    sequence = !sequence;
+    if (!sequence) return;
+    // Sequence mode and an auto-repeated segment exclude each other.
+    const auto = segments.find((x) => x.autoplay);
+    if (auto) saveSegment({ ...auto, autoplay: false });
+    if (!activeSeg) playSegment(ordered.find(usable) ?? null);
+  }
+
+  function toggleAuto(seg: LoopSegment) {
+    const on = !seg.autoplay;
+    saveSegment({ ...seg, autoplay: on });
+    if (on) {
+      sequence = false;
+      playSegment(seg);
+    }
   }
 
   function playSegment(seg: LoopSegment | null) {
@@ -722,8 +768,9 @@
 
   async function deleteSegment(seg: LoopSegment) {
     await api.deleteLoopSegment(seg.id);
-    if (activeSeg?.id === seg.id) activeSeg = null;
+    if (activeSeg?.id === seg.id) activeSeg = sequence && segments.length > 1 ? nextSegment(seg) : null;
     segments = segments.filter((x) => x.id !== seg.id);
+    if (activeSeg?.id === seg.id) activeSeg = null;
   }
 
   function fmtTime(ms: number) {
@@ -783,10 +830,26 @@
     if (!video) return;
     const t = video.currentTime;
     if (activeSeg && usable(activeSeg)) {
+      const start = activeSeg.start_ms / 1000;
+      const end = activeSeg.end_ms / 1000;
       // Not while a seek is under way: the position it reports may still be the old one.
-      if (!video.seeking && (t >= activeSeg.end_ms / 1000 || t < activeSeg.start_ms / 1000 - 0.25)) {
-        video.currentTime = activeSeg.start_ms / 1000;
-        plays++;
+      if (!video.seeking && (t >= end || t < start - 0.25)) {
+        // Played to the end (rather than sought away): the time moved on only a little.
+        const ran = t >= end && lastTime >= start - 0.25 && lastTime < end && t - lastTime < 1.5;
+        if (!sequence) {
+          video.currentTime = start;
+          plays++;
+        } else {
+          const next = ran ? nextSegment(activeSeg) : segmentFor(t);
+          if (next) {
+            // Back to the first segment: one round of the sequence is a play.
+            if (ran && next.start_ms <= activeSeg.start_ms) plays++;
+            activeSeg = next;
+            // Sought into a segment: it plays on from there.
+            const into = !ran && t * 1000 >= next.start_ms && t * 1000 < next.end_ms;
+            if (!into) video.currentTime = next.start_ms / 1000;
+          }
+        }
       }
     } else if (t + 0.5 < lastTime) {
       plays++; // the native loop wrapped around
@@ -1444,10 +1507,15 @@
       onpointerdown={(e) => e.stopPropagation()} onpointerup={(e) => e.stopPropagation()}>
       <div class="loops-head">
         <strong>{t("viewer.loops")}</strong>
+        <span class="grow"></span>
         {#if activeSeg}<button class="btn sm" onclick={() => playSegment(null)}>{t("viewer.stopLoop")}</button>{/if}
+        <label class="seq" title={t("viewer.sequenceHint")}>
+          <span>{t("viewer.sequenceMode")}</span>
+          <button type="button" class="switch" class:on={sequence} aria-pressed={sequence} aria-label={t("viewer.sequenceMode")} onclick={toggleSequence}></button>
+        </label>
       </div>
       <ul>
-        {#each segments as seg (seg.id)}
+        {#each ordered as seg (seg.id)}
           <li class:active={activeSeg?.id === seg.id}>
             <button class="seg" onclick={() => playSegment(seg)}>
               <span>{seg.label}</span><small>{fmtTime(seg.start_ms)}–{fmtTime(seg.end_ms)}</small>
@@ -1456,7 +1524,7 @@
               class="auto"
               class:on={seg.autoplay}
               title={t("viewer.autoHint")}
-              onclick={() => saveSegment({ ...seg, autoplay: !seg.autoplay })}>{t("viewer.auto")}</button
+              onclick={() => toggleAuto(seg)}>{t("viewer.auto")}</button
             >
             <button class="icon-btn sm" onclick={() => deleteSegment(seg)} aria-label={t("common.remove")}><Icon name="trash" size={13} /></button>
           </li>
@@ -1899,8 +1967,19 @@
   }
   .loops-head {
     display: flex;
-    justify-content: space-between;
     align-items: center;
+    gap: 8px;
+  }
+  .loops-head .grow {
+    flex: 1;
+  }
+  .loops-head .seq {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--fg-2);
+    cursor: pointer;
   }
   .loops ul {
     list-style: none;
