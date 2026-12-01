@@ -274,8 +274,10 @@ pub enum VideoFallbackMode {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PlaybackSettings {
-    /// Seek step for Shift + arrow / Shift + A/D.
+    /// Seek step forward (button, Shift + arrow / Shift + A/D).
     pub seek_step_secs: f64,
+    /// Seek step back: its own, so jumping back while playing takes fewer presses.
+    pub seek_back_secs: f64,
     pub fallback_mode: VideoFallbackMode,
     /// Suggest converting unsupported files to a high-compatibility format.
     pub suggest_conversion: bool,
@@ -291,6 +293,7 @@ impl Default for PlaybackSettings {
     fn default() -> Self {
         Self {
             seek_step_secs: 5.0,
+            seek_back_secs: 2.0,
             fallback_mode: VideoFallbackMode::Auto,
             suggest_conversion: true,
             volume: 1.0,
@@ -781,6 +784,9 @@ pub struct ViewerSettings {
     pub edit_undo_quiet_ms: u32,
     /// Undo steps the editor keeps; the oldest go first.
     pub edit_undo_steps: u32,
+    /// The cut editor's second-step buttons: back and forward (seconds).
+    pub edit_seek_back_secs: f64,
+    pub edit_seek_secs: f64,
 }
 
 impl Default for ViewerSettings {
@@ -824,6 +830,8 @@ impl Default for ViewerSettings {
             edit_fallback_fps: 30.0,
             edit_undo_quiet_ms: 400,
             edit_undo_steps: 200,
+            edit_seek_back_secs: 2.0,
+            edit_seek_secs: 1.0,
         }
     }
 }

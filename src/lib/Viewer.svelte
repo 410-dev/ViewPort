@@ -900,7 +900,7 @@
     let handled = true;
     // Seek bindings are checked first: they are the shifted variants of next/prev.
     if (matches(e, k.seek_forward)) isVideo ? seek(settings.playback.seek_step_secs) : go(1);
-    else if (matches(e, k.seek_backward)) isVideo ? seek(-settings.playback.seek_step_secs) : go(-1);
+    else if (matches(e, k.seek_backward)) isVideo ? seek(-(settings.playback.seek_back_secs ?? 2)) : go(-1);
     else if (matches(e, k.next)) go(1);
     else if (matches(e, k.prev)) go(-1);
     else if (matches(e, k.toggle_play)) togglePlay();
@@ -1649,8 +1649,9 @@
     </span>
     {#if cur?.kind === "video"}
       {@const step = settings.playback.seek_step_secs}
+      {@const back = settings.playback.seek_back_secs ?? 2}
       <span class="pin-y" bind:this={transportEl} style:--pin-dx="{pinDx}px"><span class="tools transport">
-        <button class="hb" onclick={() => seek(-step)} title={t("viewer.seekBack", { n: step })} aria-label={t("viewer.seekBack", { n: step })}
+        <button class="hb" onclick={() => seek(-back)} title={t("viewer.seekBack", { n: back })} aria-label={t("viewer.seekBack", { n: back })}
           ><Icon name="rewind" size={15} /></button
         >
         <button class="hb" onclick={() => stepFrame(-1)} title={t("viewer.frameBack")} aria-label={t("viewer.frameBack")}><Icon name="frameBack" size={15} /></button>

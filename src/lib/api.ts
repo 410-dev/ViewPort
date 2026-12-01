@@ -322,6 +322,7 @@ export interface Settings {
   cache: CacheSettings;
   playback: {
     seek_step_secs: number;
+    seek_back_secs: number;
     fallback_mode: string;
     suggest_conversion: boolean;
     volume: number;
@@ -445,6 +446,8 @@ export interface AppSettings {
     edit_fallback_fps: number;
     edit_undo_quiet_ms: number;
     edit_undo_steps: number;
+    edit_seek_back_secs: number;
+    edit_seek_secs: number;
   };
   ml: {
     runtime_path: string;

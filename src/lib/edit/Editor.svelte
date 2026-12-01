@@ -499,10 +499,14 @@
     seekPos(Math.max(0, Math.min(total - frameMs / 2, k * frameMs)));
   }
 
-  /** One second forward or back in the result. */
+  /** Seconds the step buttons move: back a little further than forward, by default. */
+  const secBack = $derived(prefs.app?.viewer.edit_seek_back_secs ?? 2);
+  const secFwd = $derived(prefs.app?.viewer.edit_seek_secs ?? 1);
+  /** A few seconds forward or back in the result. */
   function stepSec(dir: 1 | -1) {
     video?.pause();
-    seekPos(Math.max(0, Math.min(total - frameMs / 2, Math.round((pos + dir * 1000) / frameMs) * frameMs)));
+    const ms = (dir < 0 ? secBack : secFwd) * 1000;
+    seekPos(Math.max(0, Math.min(total - frameMs / 2, Math.round((pos + dir * ms) / frameMs) * frameMs)));
   }
 
   /** To the start of the selected block, or of the one before (back); to the next block (forward). */
@@ -819,11 +823,11 @@
         <!-- Two rows: moving the playhead, then changing the blocks. -->
         <div class="row tools-row transport">
           <button class="icon sm" onclick={() => stepCut(-1)} title={t("edit.prevCut")} aria-label={t("edit.prevCut")}><Icon name="rewind" size={16} /></button>
-          <button class="icon sm sec" onclick={() => stepSec(-1)} title={t("edit.secBack")} aria-label={t("edit.secBack")}>−1s</button>
+          <button class="icon sm sec" onclick={() => stepSec(-1)} title={t("edit.secBack", { n: secBack })} aria-label={t("edit.secBack", { n: secBack })}>−{secBack}s</button>
           <button class="icon sm" onclick={() => stepFrame(-1)} title={t("edit.frameBack")} aria-label={t("edit.frameBack")}><Icon name="frameBack" size={16} /></button>
           <button class="icon sm" onclick={togglePlay} title={playing ? t("viewer.pause") : t("viewer.play")} aria-label={playing ? t("viewer.pause") : t("viewer.play")}><Icon name={playing ? "pause" : "play"} size={16} /></button>
           <button class="icon sm" onclick={() => stepFrame(1)} title={t("edit.frameForward")} aria-label={t("edit.frameForward")}><Icon name="frameForward" size={16} /></button>
-          <button class="icon sm sec" onclick={() => stepSec(1)} title={t("edit.secForward")} aria-label={t("edit.secForward")}>+1s</button>
+          <button class="icon sm sec" onclick={() => stepSec(1)} title={t("edit.secForward", { n: secFwd })} aria-label={t("edit.secForward", { n: secFwd })}>+{secFwd}s</button>
           <button class="icon sm" onclick={() => stepCut(1)} title={t("edit.nextCut")} aria-label={t("edit.nextCut")}><Icon name="fastForward" size={16} /></button>
           <span class="sep"></span>
           <span class="note tabular">{t("edit.result", { t: fmt(total / speed) })}</span>

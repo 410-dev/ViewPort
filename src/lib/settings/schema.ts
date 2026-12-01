@@ -255,6 +255,7 @@ export const SECTIONS: Section[] = [
       {
         fields: [
           { kind: "number", ...bundle({ path: "playback.seek_step_secs", label: "set.seekStep" }), min: 1, step: 1, unit: "s" },
+          { kind: "number", ...bundle({ path: "playback.seek_back_secs", label: "set.seekBack" }), min: 1, step: 1, unit: "s" },
         ],
       },
       {
@@ -388,6 +389,8 @@ export const SECTIONS: Section[] = [
           { kind: "number", ...app({ path: "viewer.edit_fallback_fps", label: "set.editFallbackFps", help: "set.editFallbackFps.help" }), min: 1, max: 240, step: 1 },
           { kind: "number", ...app({ path: "viewer.edit_undo_quiet_ms", label: "set.editUndoQuiet", help: "set.editUndoQuiet.help" }), min: 50, max: 5000, step: 50, unit: "ms" },
           { kind: "number", ...app({ path: "viewer.edit_undo_steps", label: "set.editUndoSteps" }), min: 1, max: 10000, step: 10 },
+          { kind: "number", ...app({ path: "viewer.edit_seek_back_secs", label: "set.editSeekBack" }), min: 0.5, max: 60, step: 0.5, unit: "s" },
+          { kind: "number", ...app({ path: "viewer.edit_seek_secs", label: "set.editSeek" }), min: 0.5, max: 60, step: 0.5, unit: "s" },
         ],
       },
       {
