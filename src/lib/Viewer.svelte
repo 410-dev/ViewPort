@@ -1306,6 +1306,13 @@
   $effect(() => {
     if (docked) untrack(measurePin);
   });
+  /** Moving over the pinned transport while the rest is hidden leaves it hidden: bringing
+   *  the controls up would slide the transport away from under the finger, so a tap meant
+   *  for one of its buttons raised the controls instead of pressing it. */
+  function onViewerMove(e: PointerEvent) {
+    if (docked && transportEl?.contains(e.target as Node)) return;
+    poke();
+  }
   function togglePin() {
     if (!prefs.app) return;
     prefs.app.viewer.pin_controls = !prefs.app.viewer.pin_controls;
@@ -1361,7 +1368,7 @@
   aria-modal="true"
   tabindex="-1"
   onpointerdown={() => onactivate?.()}
-  onpointermove={poke}
+  onpointermove={onViewerMove}
 >
   <div
     class="stage"

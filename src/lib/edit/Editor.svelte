@@ -42,7 +42,8 @@
 
   const isVideo = untrack(() => brief.kind === "video");
   type Tab = "crop" | "trim" | "speed";
-  let tab = $state<Tab>("crop");
+  // A video opens on its first tab, the cut.
+  let tab = $state<Tab>(isVideo ? "trim" : "crop");
 
   // ---- picture geometry. Sizes are the item's as shown (EXIF orientation applied).
   let natW = $state(0);
@@ -865,8 +866,8 @@
     </div>
     {#if isVideo}
       <nav class="tabs" aria-label={t("edit.title")}>
-        <button class:on={tab === "crop"} onclick={() => (tab = "crop")}><Icon name="crop" size={16} />{t("edit.tabCrop")}</button>
         <button class:on={tab === "trim"} onclick={() => (tab = "trim")}><Icon name="scissors" size={16} />{t("edit.tabTrim")}</button>
+        <button class:on={tab === "crop"} onclick={() => (tab = "crop")}><Icon name="crop" size={16} />{t("edit.tabCrop")}</button>
         <button class:on={tab === "speed"} onclick={() => (tab = "speed")}><Icon name="gauge" size={16} />{t("edit.tabSpeed")}</button>
       </nav>
     {/if}
