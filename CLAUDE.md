@@ -256,7 +256,8 @@ Windows가 아닌 환경(원격 Linux 세션 등)에서 작업할 때는 **APK �
 - 확인: 스크린샷은 Mac에서 `adb exec-out screencap -p > x.png; sips -Z 800 x.png`로 줄여 가져온다(좌표는 ×3). 누른 채 유지하는
   동작은 `adb shell input motionevent DOWN/MOVE/UP x y`로 나눠 중간에 캡처하고, 애니메이션은 `screenrecord` + `ffmpeg -vf fps=60,crop=…`
   + `tile`로 중간 프레임을 본다. 에뮬레이터는 소프트웨어 디코딩이라 2배속 이상 영상은 실제 배속보다 느리게 측정된다(약 1.5배).
-- 끝나면 `adb emu kill`. 업로드는 이 세션의 `scripts/upload-temp.py`로 하거나, Mac에서 APK를 `scp`로 가져와 올린다.
+- 끝나면 `adb emu kill`. 업로드는 이 세션의 `scripts/upload-temp.py`로 하거나, Mac에서 APK를 `scp`로 가져와 올린다(항상 10회,
+  아래 '작업 완료 루틴' 5).
 
 ### Android 테스트는 에뮬레이터로
 
@@ -288,7 +289,15 @@ Android에 영향이 있는 변경(UI·애니메이션·제스처·미디어 로
 2. `main`에 커밋하고 `git push origin main`.
 3. APK 빌드(릴리즈 + `--target aarch64`. Mac에서 — 위 '빌드·앱 테스트는 Mac에서', 서명은 Mac 디버그 키 `186fa628…`)와 MSI 빌드(Windows가 있을 때만)
    (`npm run tauri build -- --bundles msi`). 둘 다 `npm run build`로 같은 `.svelte-kit`을 만들므로 **동시에 돌리지 말고 하나씩** 돌린다(백그라운드는 괜찮음). APK 서명 인증서 SHA-256을 확인한다.
-4. **APK만** temp.hysong.dev에 올리고 링크를 사용자에게 알린다(MSI는 올리지 않고 `target/release/bundle/msi/` 경로만 알림):
-   `python -I scripts/upload-temp.py src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk ViewPort-<버전>.apk 10`
-   (마지막 인수는 최대 다운로드 횟수). 업로드는 네트워크가 필요하므로 샌드박스 밖에서 실행한다.
-   Android에 영향이 있는 변경이면 올리기 전에 그 APK를 에뮬레이터에서 확인한다(위 'Android 테스트는 에뮬레이터로').
+   이 단계는 사용자가 묻거나 시키지 않아도 한다. 테스트·커밋만 하고 끝내지 않는다.
+4. **에뮬레이터 테스트(필수)**: 빌드 환경이 Mac(이 Mac에서 직접이든 `ssh hoyounsong@m1max`든)이면, 사용자가 테스트를 건너뛰라고
+   따로 말하지 않는 한 **매번** 방금 만든 릴리즈 APK를 에뮬레이터(`vptest2`)에 설치해 이번 변경을 직접 조작해 확인한다
+   (위 'Android 테스트는 에뮬레이터로'·'빌드·앱 테스트는 Mac에서'). Android와 무관해 보이는 변경이어도 앱이 뜨고 바뀐 화면이
+   정상인지는 본다. 결과(무엇을 눌러 무엇을 확인했는지)를 사용자에게 알리고, 끝나면 `adb emu kill`.
+   테스트 데이터(구간 반복 등)가 남아 결과를 흐리면 먼저 정리하거나 그 영향을 구분해서 보고한다.
+5. **APK는 빌드 호스트와 무관하게 항상** temp.hysong.dev에 **최대 다운로드 10회**로 올리고 링크를 사용자에게 알린다(묻지 않는다.
+   MSI는 올리지 않고 `target/release/bundle/msi/` 경로만 알림):
+   `python -I scripts/upload-temp.py <apk> ViewPort-<버전>-<커밋>.apk 10`
+   (`<apk>`는 Mac 빌드면 `~/tmp/ViewPort.apk`, 이 클론에서 빌드했으면
+   `src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk`. 원격 Mac에서 빌드했으면 `scp`로 가져와
+   이 세션에서 올리거나 Mac의 클론에서 같은 스크립트로 올린다). 업로드는 네트워크가 필요하므로 샌드박스 밖에서 실행한다.
