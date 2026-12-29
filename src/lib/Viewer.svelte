@@ -145,16 +145,22 @@
   /** Videos seen playing here, whatever the check said (it cannot open files in shards or on
    *  network shares by itself on phones, and is careful about formats it does not know). */
   const seenPlaying = new SvelteSet<number>();
-  /** A doubtful video first gets this long to show that it plays. */
+  /** A doubtful video that has loaded gets this long to show a picture before the warning.
+   *  (Loading does not count, however slow; one that cannot load at all ends in an error.) */
   const DOUBT_MS = 1500;
   let doubted = $state<number | null>(null);
-  $effect(() => {
+  let doubtTimer: ReturnType<typeof setTimeout> | undefined;
+  function doubt(v: HTMLVideoElement) {
     const current = id;
-    const timer = setTimeout(() => (doubted = current), DOUBT_MS);
-    return () => clearTimeout(timer);
-  });
+    clearTimeout(doubtTimer);
+    doubtTimer = setTimeout(() => {
+      if (id !== current) return;
+      notePlaying(v);
+      doubted = current;
+    }, DOUBT_MS);
+  }
   function notePlaying(v: HTMLVideoElement) {
-    if (brief?.compatible !== false || cur?.kind !== "video" || seenPlaying.has(id) || v.seeking || v.currentTime <= 0) return;
+    if (brief?.compatible !== false || cur?.kind !== "video" || seenPlaying.has(id)) return;
     if (!v.getVideoPlaybackQuality().totalVideoFrames) return;
     // Where it could be converted, a picture without its sound is still worth the offer.
     if (hasFfmpeg && !((v as { webkitAudioDecodedByteCount?: number }).webkitAudioDecodedByteCount ?? 1)) return;
@@ -1554,6 +1560,7 @@
     for (const timer of retryTimers.values()) clearTimeout(timer);
     clearTimeout(hudTimer);
     clearTimeout(holdTimer);
+    clearTimeout(doubtTimer);
     clearRest();
     clearTimeout(tapTimer);
     clearTimeout(slideTimer);
@@ -1619,7 +1626,10 @@
                 notePlaying(e.currentTarget);
                 onTime();
               }}
-              onloadeddata={() => loadDone(`m:${s.id}`)}
+              onloadeddata={(e) => {
+                loadDone(`m:${s.id}`);
+                doubt(e.currentTarget);
+              }}
               onerror={(e) => {
                 // A format the WebView cannot decode will not decode on a retry either.
                 const undecodable =
