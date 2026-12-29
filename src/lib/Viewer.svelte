@@ -1066,7 +1066,8 @@
 
   // Swipe up and hold: rate on an arc beside the finger. Letting go before it opens is the
   // usual swipe (favorite).
-  let rating = $state<{ target: number; name: string; press: { x: number; y: number }; arc: Arc; start: number; value: number | null } | null>(null);
+  let holdSeq = 0;
+  let rating = $state<{ seq: number; target: number; name: string; press: { x: number; y: number }; arc: Arc; start: number; value: number | null } | null>(null);
   /** Where a swiped-up finger is resting, until the arc opens. */
   let rest: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
   function clearRest() {
@@ -1092,7 +1093,7 @@
     const press = onStage(finger);
     const start = Number(detail.values[RATING_FIELD]?.[0] ?? 0);
     takeOver(pointerId);
-    rating = { target, name: field.name, press, start, value: start, arc: openArc(press, { w: stageW, h: stageH }, exp?.rating_arc_px ?? 110, start, field.ty.max) };
+    rating = { seq: ++holdSeq, target, name: field.name, press, start, value: start, arc: openArc(press, { w: stageW, h: stageH }, exp?.rating_arc_px ?? 110, start, field.ty.max) };
   }
   function saveRating({ target, name, start, value }: NonNullable<typeof rating>) {
     if (value === null || value === start) return;
@@ -1103,7 +1104,7 @@
   }
 
   // Hold: tag from a list beside the finger.
-  let tagging = $state<{ target: number; press: { x: number; y: number }; finger: { x: number; y: number }; lists: TagLists | null } | null>(null);
+  let tagging = $state<{ seq: number; target: number; press: { x: number; y: number }; finger: { x: number; y: number }; lists: TagLists | null } | null>(null);
   let tagMenu = $state<ReturnType<typeof TagMenu> | null>(null);
   /** A tag about to be taken off, waiting for the user's word. */
   let untag = $state<{ target: number; tag: string } | null>(null);
@@ -1118,7 +1119,7 @@
     if (!first || !stageEl || target === undefined || pointers.size > 1 || !gesture || gesture.moved || gesture.pinched) return;
     const press = onStage(first[1]);
     takeOver(first[0]);
-    tagging = { target, press, finger: press, lists: null };
+    tagging = { seq: ++holdSeq, target, press, finger: press, lists: null };
     const opened = tagging;
     loadTags(target)
       .then((lists) => tagging === opened && (opened.lists = lists))
@@ -1765,21 +1766,23 @@
     </div>
   {/if}
 
-  {#if rating}
-    <RatingArc arc={rating.arc} press={rating.press} value={rating.value} start={rating.start} width={stageW} />
-  {/if}
-  {#if tagging}
+  <!-- Each instead of if: closing, they still read what they were opened with, which an item
+       of the list keeps while `rating` and `tagging` are already null. -->
+  {#each rating ? [rating] : [] as r (r.seq)}
+    <RatingArc arc={r.arc} press={r.press} value={r.value} start={r.start} width={stageW} />
+  {/each}
+  {#each tagging ? [tagging] : [] as g (g.seq)}
     <TagMenu
       bind:this={tagMenu}
-      press={tagging.press}
-      finger={tagging.finger}
-      lists={tagging.lists}
+      press={g.press}
+      finger={g.finger}
+      lists={g.lists}
       stage={{ w: stageW, h: stageH }}
       rows={exp?.tag_rows ?? 7}
       sidePx={exp?.tag_side_px ?? 24}
       scrollPx={exp?.tag_scroll_px ?? 360}
     />
-  {/if}
+  {/each}
 
   {#if holding}
     <div class="hold-badge" role="status" transition:pop={{ base: "translateX(-50%)" }}>

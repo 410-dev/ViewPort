@@ -99,6 +99,9 @@ Cargo 워크스페이스(`crates/*` + `src-tauri`), edition 2024.
   따르고 '전체 미디어'의 기본은 만든 날짜 내림차순. 탐색 중에는 메모리만 읽고 바꿀 때 그 행 하나만 쓴다. 폴더 이동·삭제처럼 행이
   바뀌는 DB 작업 뒤에는 `ws.reload_view_sorts()`와 프론트엔드 `loadSorts(path, true)`를 부른다.
 - `settings/schema.ts`: 설정 패널 레이아웃(데이터). 각 필드는 `bundle`(번들 `Settings`) 또는 `app`(기기 `AppSettings`) 경로를 가리킨다.
+  패널은 한 번에 한 섹션만 그린다: 넓은 창은 사이드바, 760px 이하는 목록 → 페이지(모바일은 전체 화면). `DESKTOP_ONLY`/`MOBILE_ONLY`는
+  기기별로 빼고, `TUNES`에 넣은 세부 설정은 그 기능을 켰을 때만 보인다.
+- `viewer/`: 실험적 기능의 뷰어 제스처(`RatingArc`+`arc.ts`, `TagMenu`). 그리기만 하고 손가락은 `Viewer.svelte`가 따라간다(ARCHITECTURE '실험적 기능').
 - `tasks.svelte.ts`: 백엔드 작업 레지스트리(`src-tauri/src/tasks.rs`, `task` 이벤트)의 미러.
 - `lib/api.ts`: 모든 `invoke` 래퍼와 백엔드 타입 미러. 커맨드를 추가·변경하면 여기 타입도 맞춘다.
 - `lib/query.ts`: 편집기용 토크나이저·자동완성·호출 위치 파싱. `normalize`·연산자 허용 규칙·`POSTFIX_OPS`·항 수가
@@ -123,6 +126,8 @@ Cargo 워크스페이스(`crates/*` + `src-tauri`), edition 2024.
   `motion.ts`의 `ms()`로 읽는다 — `parseFloat`로 읽으면 릴리즈에서만 애니메이션이 0.22ms가 된다),
   작은 오버레이의 바깥 누름 닫기는 `ui/dismiss.ts`(`use:dismiss`)를 쓴다. 모션은 OS 설정(`prefers-reduced-motion`)이 아니라
   앱 설정 `ui.reduce_motion`만 따른다(Windows에서 애니메이션 효과가 꺼져 있으면 OS 설정은 늘 reduce).
+- `{#if x}` 안의 `transition:`/`out:` 매개변수에 `x`의 값을 쓰지 않는다. 닫힐 때 매개변수를 다시 읽는데 `x`가 이미 null이라 예외가 나고
+  요소가 화면에 남는다. `{#each x ? [x] : [] as v (v.키)}`로 감싸면 닫히는 동안에도 값이 유지된다(`Viewer.svelte`의 아치·태그 목록).
 - 분할 보기 분할선을 끄는 동안 패널은 다시 배치하지 않고 시작 크기 그대로 축소해 그린다(큰 이미지 재래스터화 깜빡임 방지).
 - 폴더는 여러 개 선택할 수 있다(`Selection.folders`, 항목과는 함께 선택하지 않음). `Selection.folder`는 하나만 선택됐을 때만 값이 있다.
 - 뷰어 확대·패닝은 `zoom.svelte.ts`(`ZoomPan`, 배율 1 = 화면 맞춤). 확대 중에는 드래그가 넘기기가 아니라 패닝이다.

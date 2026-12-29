@@ -283,7 +283,7 @@
       entered = false;
       return;
     }
-    if (paged && dirty && !(await ask(t("set.discard"), { kind: "warning" }))) return;
+    if (paged && dirty && !(await ask(t("set.discard"), { kind: "warning", okLabel: t("common.close"), cancelLabel: t("common.cancel") }))) return;
     cancel();
   }
   $effect(() => onBack(back));
@@ -1185,6 +1185,18 @@
   .paged .ctl :global(.wide-select) {
     flex: 1;
     min-width: 0;
+  }
+  /* No scrollbar taking a strip off one side. */
+  .paged .nav-list,
+  .paged .scroll {
+    scrollbar-width: none;
+  }
+  .paged .nav-list::-webkit-scrollbar,
+  .paged .scroll::-webkit-scrollbar {
+    display: none;
+  }
+  .paged .hex {
+    margin-left: 0;
   }
   .paged .sw {
     width: 30px;
