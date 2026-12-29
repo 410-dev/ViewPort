@@ -275,6 +275,16 @@ Windows가 아닌 환경(원격 Linux 세션 등)에서 작업할 때는 **APK �
 - 끝나면 `adb emu kill`. 업로드는 이 세션의 `scripts/upload-temp.py`로 하거나, Mac에서 APK를 `scp`로 가져와 올린다(항상 10회,
   아래 '작업 완료 루틴' 5).
 
+### Mac·Linux 빌드 (사용자가 요청할 때)
+
+- **Mac**: Mac의 `~/tmp/viewport-build`에서 `APPLE_SIGNING_IDENTITY=- npm run tauri build -- --target universal-apple-darwin --bundles app,dmg`.
+  Apple 배포 인증서가 없어 임시(ad-hoc) 서명이고 공증도 없다 → 내려받은 앱은 처음 열 때 시스템 설정에서 허용해야 한다.
+  결과: `target/universal-apple-darwin/release/bundle/dmg/`. APK 빌드와 같은 클론을 쓰므로 동시에 돌리지 않는다.
+- **Linux x86_64**(`.deb`, AppImage): `scripts/build-linux.sh <소스> <작업 폴더>`를 x86_64 리눅스(5800x-u, 16코어)에서 root로. Ubuntu 22.04
+  격리 루트를 만들어 그 안에서 빌드하므로 호스트에 설치하는 것이 없고, 2022년 이후 배포판에서 돌아간다(호스트에서 바로 빌드하면 그
+  배포판의 glibc 이상에서만 실행). 첫 실행 10분 안팎, 약 5 GB. 소스는 `git archive HEAD | ssh root@5800x-u 'tar -x -C <폴더>'`로 보낸다.
+  AppImage에는 GStreamer 플러그인(H.264·AAC·VP9 등, FFmpeg 제외)이 함께 들어간다(`bundleMediaFramework`).
+
 ### Android 테스트는 에뮬레이터로
 
 Android에 영향이 있는 변경(UI·애니메이션·제스처·미디어 로딩·네이티브 기능)은 데스크톱 브라우저 확인으로 끝내지 않고
