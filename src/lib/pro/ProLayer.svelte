@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
   import { mediaUrl } from "../api";
   import { audible, audio } from "../audio.svelte";
   import { prefs } from "../prefs.svelte";
@@ -89,7 +88,17 @@
     }
     ready();
   });
-  onDestroy(() => ed.stalled.delete(clip.id));
+  $effect(() => {
+    const [id, order] = [clip.id, z];
+    ed.clocks.set(id, {
+      z: order,
+      now: () => (el && active && !el.paused && !seeking && el.readyState >= 3 ? clip.start_ms + (el.currentTime * 1000 - clip.in_ms) / clip.speed : null),
+    });
+    return () => {
+      ed.clocks.delete(id);
+      ed.stalled.delete(id);
+    };
+  });
 
   const ref = $derived(asset.media_id);
   /** Pictures are previewed as copies no larger than this. */

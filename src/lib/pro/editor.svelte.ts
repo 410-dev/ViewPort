@@ -176,7 +176,19 @@ export class ProEditor {
     clearTimeout(this.#saveTimer);
   }
 
-  // ---- playing: one clock, which the layers follow
+  // ---- playing: one clock, which the layers follow. It keeps to the lowest layer that is
+  // playing, so a slow device shows everything a little slower instead of out of step.
+  /** By clip: its track's place, and where in the project its video or sound is now. */
+  clocks = new Map<number, { z: number; now: () => number | null }>();
+  #leader(): number | null {
+    let best: { z: number; at: number } | null = null;
+    for (const c of this.clocks.values()) {
+      if (best && c.z >= best.z) continue;
+      const at = c.now();
+      if (at !== null) best = { z: c.z, at };
+    }
+    return best?.at ?? null;
+  }
   /** Layers that have no picture yet for where the clock is; it waits for them. */
   stalled = new Set<number>();
   /** The clock stands still for a layer: the others wait with it instead of running ahead. */
@@ -192,7 +204,7 @@ export class ProEditor {
     const tick = (now: number) => {
       if (!this.playing) return;
       this.#raf = requestAnimationFrame(tick);
-      const dt = Math.min(100, now - last);
+      const dt = Math.min(250, now - last);
       last = now;
       // A file that never comes must not hold the rest for good.
       this.holding = this.stalled.size > 0 && waited < 3000;
@@ -201,7 +213,10 @@ export class ProEditor {
         return;
       }
       if (!this.stalled.size) waited = 0;
-      const next = this.pos + dt;
+      const lead = this.#leader();
+      // Never backwards, and not by leaps: those are left to the layers' own seeks.
+      const off = lead === null ? 0 : lead - (this.pos + dt);
+      const next = this.pos + (Math.abs(off) < 1000 ? Math.max(0, dt + off * 0.5) : dt);
       if (next >= this.total) {
         this.pos = this.total;
         this.pause();

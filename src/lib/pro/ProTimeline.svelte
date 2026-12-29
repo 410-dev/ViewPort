@@ -636,6 +636,11 @@
     height: 34px;
     color: var(--fg-2);
   }
+  /* Dimmed by color: see .film about translucency. */
+  .tools .icon-btn:disabled {
+    opacity: 1;
+    color: var(--faint);
+  }
   .tools .icon-btn.on {
     color: var(--accent);
   }
