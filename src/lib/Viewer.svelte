@@ -1064,7 +1064,7 @@
     onchanged?.();
   }
 
-  // Swipe up and hold: rate on an arc beside the finger. Letting go before it opens is the
+  // Swipe up and hold: rate on an arc around the finger. Letting go before it opens is the
   // usual swipe (favorite).
   let holdSeq = 0;
   let rating = $state<{ seq: number; target: number; name: string; press: { x: number; y: number }; arc: Arc; start: number; value: number | null } | null>(null);
@@ -1093,7 +1093,7 @@
     const press = onStage(finger);
     const start = Number(detail.values[RATING_FIELD]?.[0] ?? 0);
     takeOver(pointerId);
-    rating = { seq: ++holdSeq, target, name: field.name, press, start, value: start, arc: openArc(press, { w: stageW, h: stageH }, exp?.rating_arc_px ?? 110, start, field.ty.max) };
+    rating = { seq: ++holdSeq, target, name: field.name, press, start, value: start, arc: openArc(press, { w: stageW, h: stageH }, exp?.rating_arc_px ?? 110, field.ty.max) };
   }
   function saveRating({ target, name, start, value }: NonNullable<typeof rating>) {
     if (value === null || value === start) return;
@@ -1345,7 +1345,7 @@
     if (!prev) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (rating) {
-      rating.value = arcValue(rating.arc, onStage({ x: e.clientX, y: e.clientY }), exp?.half_ratings ? 0.5 : 1);
+      rating.value = arcValue(rating.arc, onStage({ x: e.clientX, y: e.clientY }), exp?.half_ratings ? 0.5 : 1, rating.start);
       return;
     }
     if (tagging) {

@@ -2,10 +2,10 @@
   import { ICONS } from "../ui/Icon.svelte";
   import { popFrom } from "../ui/motion";
   import { t } from "../i18n.svelte";
-  import { arcPath, arcPoint, type Arc } from "./arc";
+  import { arcLabel, arcPath, arcPoint, HALF, type Arc } from "./arc";
 
   /**
-   * Stars on an arc beside a held finger, with the rating over it (experimental: swipe up
+   * Stars on an arc around a held finger, with the rating outside it (experimental: swipe up
    * and hold). It only draws: the viewer follows the finger. `value` null: the finger is
    * too far away, and letting go changes nothing.
    */
@@ -16,12 +16,12 @@
   const stars = $derived(Array.from({ length: arc.max }, (_, i) => ({ n: i + 1, ...arcPoint(arc, i + 1) })));
   const zero = $derived(arcPoint(arc, 0));
   const knob = $derived(arcPoint(arc, shown));
-  const top = $derived(arcPoint(arc, arc.max));
+  const label = $derived(arcLabel(arc, shown));
   /** The number stays on screen beside an edge. */
-  const labelX = $derived(Math.min(width - 48, Math.max(48, top.x)));
+  const labelX = $derived(Math.min(width - 30, Math.max(30, label.x)));
 </script>
 
-<div class="arc" class:far={value === null} transition:popFrom={press} style:transform-origin="{press.x}px {press.y}px">
+<div class="arc" class:far={value === null} transition:popFrom={press} style:transform-origin="{press.x}px {press.y}px" style:--thick="{HALF * 2}px">
   <svg width="100%" height="100%" aria-hidden="true">
     <defs><clipPath id="{uid}-half"><rect width="12" height="24" /></clipPath></defs>
     <path class="track" d={arcPath(arc, arc.max)} />
@@ -36,10 +36,8 @@
     {/each}
     <circle class="knob" cx={knob.x} cy={knob.y} r="19" />
   </svg>
-  <div class="label tabular" role="status" style:left="{labelX}px" style:top="{top.y - 30}px">
-    {#if value === null}<small>{t("viewer.rateCancel")}</small>{:else}{shown}<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"
-        ><path class="star on" d={ICONS.star} /></svg
-      >{/if}
+  <div class="label tabular" role="status" style:transform="translate({labelX}px, {label.y}px) translate(-50%, -50%)">
+    {#if value === null}<small>{t("viewer.rateCancel")}</small>{:else}{shown}{/if}
   </div>
 </div>
 
@@ -64,12 +62,12 @@
   }
   .track {
     stroke: rgb(20 22 28 / 0.82);
-    stroke-width: 44;
+    stroke-width: var(--thick);
     stroke-linecap: round;
   }
   .fill {
     stroke: rgb(245 179 1 / 0.22);
-    stroke-width: 44;
+    stroke-width: var(--thick);
     stroke-linecap: round;
   }
   .star {
@@ -93,18 +91,20 @@
   }
   .label {
     position: absolute;
-    display: flex;
-    align-items: center;
-    gap: 5px;
+    top: 0;
+    left: 0;
+    display: grid;
+    place-items: center;
+    min-width: 48px;
     height: 40px;
-    padding: 0 14px;
+    padding: 0 8px;
     border-radius: var(--radius-pill);
     background: rgb(20 22 28 / 0.88);
     color: #fff;
     font-size: 22px;
     font-weight: 700;
     white-space: nowrap;
-    transform: translate(-50%, -100%);
+    transition: transform var(--t-fast) var(--ease);
   }
   .label small {
     font-size: 13px;
