@@ -485,11 +485,13 @@ export const SECTIONS: Section[] = [
     ],
   },
   {
-    id: "pro_editor",
-    icon: "film",
-    title: "set.pro",
+    // Features to try out, each a group of its own with the switch that turns it on.
+    id: "experimental",
+    icon: "flask",
+    title: "set.experimental",
     groups: [
       {
+        title: "set.pro",
         note: "set.pro.note",
         fields: [{ kind: "toggle", ...app({ path: "pro.enabled", label: "set.pro.enabled", help: "set.pro.enabled.help" }) }],
       },

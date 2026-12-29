@@ -1366,6 +1366,7 @@ const en: Record<Key, string> = {
   "pro.stuck.title": "The project could not be saved",
   "pro.stuck.discard": "Close without saving",
   "pro.stuck.retry": "Try again",
+  "set.experimental": "Experimental features",
   "set.pro": "Pro editing",
   "set.proEditor": "Pro editor",
   "set.pro.note": "Video projects with several tracks, and a browser for every file.",

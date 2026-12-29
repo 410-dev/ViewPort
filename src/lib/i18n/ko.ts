@@ -1365,6 +1365,7 @@ const ko = {
   "pro.stuck.title": "프로젝트를 저장하지 못했습니다",
   "pro.stuck.discard": "저장하지 않고 닫기",
   "pro.stuck.retry": "다시 시도",
+  "set.experimental": "실험적 기능",
   "set.pro": "Pro 편집",
   "set.proEditor": "Pro 편집기",
   "set.pro.note": "여러 트랙으로 편집하는 비디오 프로젝트와, 모든 파일을 보는 파일 브라우저입니다.",

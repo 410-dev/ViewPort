@@ -603,7 +603,7 @@ UI에 전달되며 작업별로 `progress.emit_interval_ms` 간격으로 제한�
 
 ## Pro 편집 (비디오 프로젝트)
 
-기기 설정 `pro.enabled`(기본 끔)를 켜야 나타난다: 영상 편집기의 Pro 버튼, 사이드바의 '비디오 프로젝트'·'파일 브라우저', 설정의 'Pro 편집기'
+설정 '실험적 기능'의 `pro.enabled`(기본 끔)를 켜야 나타난다: 영상 편집기의 Pro 버튼, 사이드바의 '비디오 프로젝트'·'파일 브라우저', 설정의 'Pro 편집기'
 섹션(`schema.ts`의 `ONLY_WITH`). 켜져 있으면 스캔이 이미지·영상이 아닌 파일도 기록한다(`scan.include_nonmedia`가 꺼져 있어도). 그때
 라이브러리 목록은 그런 파일을 숨기고(`pro/files.ts`의 `libraryFilter`), `pro.show_audio`면 오디오만 보여 준다. 켜는 순간 소스를 다시 스캔한다.
 
