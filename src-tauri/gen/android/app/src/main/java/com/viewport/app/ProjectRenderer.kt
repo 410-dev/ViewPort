@@ -47,6 +47,9 @@ class ProjectRenderer(private val context: Context, private val plan: JSONObject
   private val durationUs = plan.getLong("durationUs")
   private val made = mutableListOf<File>()
 
+  /** Per input of the compositor: times (µs) after a clip's end that still have its frames. */
+  private val overrun = mutableMapOf<Int, List<LongRange>>()
+
   /** Pictures made for the render; delete them when it is over. */
   fun cleanUp() = made.forEach { it.delete() }
 
@@ -56,7 +59,9 @@ class ProjectRenderer(private val context: Context, private val plan: JSONObject
     sequences.add(EditedMediaItemSequence.Builder(still(nothing, durationUs)).build())
     val visual = plan.getJSONArray("visual")
     for (i in visual.length() - 1 downTo 0) {
-      val items = visual.getJSONArray(i).objects().map { if (it.isNull("input")) still(nothing, it.getLong("lenUs")) else picture(it) }
+      val run = visual.getJSONArray(i).objects()
+      overrun[sequences.size] = runOver(run)
+      val items = run.map { if (it.isNull("input")) still(nothing, it.getLong("lenUs")) else picture(it) }
       sequences.add(EditedMediaItemSequence.Builder(items).build())
     }
     val background = Color.parseColor(plan.getString("background"))
@@ -67,9 +72,31 @@ class ProjectRenderer(private val context: Context, private val plan: JSONObject
       .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
       .setVideoCompositorSettings(object : VideoCompositorSettings {
         override fun getOutputSize(inputSizes: MutableList<Size>) = Size(width, height)
-        override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long) = object : OverlaySettings {}
+        override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long) = object : OverlaySettings {
+          override fun getAlphaScale() = if (overrun[inputId]?.any { presentationTimeUs in it } == true) 0f else 1f
+        }
       })
       .build()
+  }
+
+  /**
+   * Media3 drops a clipped video's last frame or two, and the compositor shows whichever
+   * frame is nearest: the gap after it would show early, as a flash. So a clip before a gap
+   * takes a little more of its video, out of the gap, and those frames are made invisible.
+   */
+  private fun runOver(run: List<JSONObject>): List<LongRange> {
+    val out = mutableListOf<LongRange>()
+    for ((clip, gap) in run.zipWithNext()) {
+      if (clip.isNull("input") || clip.getBoolean("image") || !gap.isNull("input")) continue
+      val speed = clip.getDouble("speed")
+      val extra = minOf(OVERRUN_US, (clip.getLong("spareUs") / speed).toLong(), gap.getLong("lenUs") / 2)
+      if (extra <= 0) continue
+      val end = clip.getLong("atUs") + clip.getLong("lenUs")
+      clip.put("outUs", clip.getLong("outUs") + (extra * speed).toLong())
+      gap.put("lenUs", gap.getLong("lenUs") - extra)
+      out.add(end..end + extra)
+    }
+    return out
   }
 
   /** A one-colour picture as a file. */
@@ -150,6 +177,10 @@ class ProjectRenderer(private val context: Context, private val plan: JSONObject
       builder.addItem(EditedMediaItem.Builder(clipped(uri(o.getString("input")), o)).setRemoveVideo(true).setEffects(Effects(processors, emptyList())).build())
     }
     return builder.build()
+  }
+
+  private companion object {
+    const val OVERRUN_US = 100_000L
   }
 
   private fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }

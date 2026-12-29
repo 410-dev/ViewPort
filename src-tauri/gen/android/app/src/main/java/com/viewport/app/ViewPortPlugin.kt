@@ -603,6 +603,9 @@ class ViewPortPlugin(private val activity: Activity) : Plugin(activity) {
   /** The export running (one at a time); only touched on the main thread. */
   private var transformer: Transformer? = null
 
+  /** Cleans up after the running export. */
+  private var exportOver: () -> Unit = {}
+
   /** The `editVideo` call and output of [transformer]: `cancel()` calls no listener, so
    *  `editCancel` settles it. */
   private var editing: Pair<Invoke, String>? = null
@@ -714,6 +717,7 @@ class ViewPortPlugin(private val activity: Activity) : Plugin(activity) {
     val t = builder.build()
     transformer = t
     editing = invoke to output
+    exportOver = over
     t.start(composition, output)
   }
 
@@ -734,6 +738,7 @@ class ViewPortPlugin(private val activity: Activity) : Plugin(activity) {
       transformer = null
       editing?.let { (call, output) ->
         File(output).delete()
+        exportOver()
         call.reject("cancelled")
       }
       editing = null
