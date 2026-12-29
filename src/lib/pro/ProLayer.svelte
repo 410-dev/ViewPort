@@ -1,3 +1,8 @@
+<script lang="ts" module>
+  /** How late sound starts after a seek on this device (ms), as found out so far. */
+  const lead = { ms: 0 };
+</script>
+
 <script lang="ts">
   import { mediaUrl } from "../api";
   import { audible, audio } from "../audio.svelte";
@@ -37,6 +42,32 @@
   let seeking = false;
   let seekAt = 0;
   let want: number | null = null;
+
+  // Sound files. They start late (WebKit: up to half a second, and it takes a second for the
+  // position it tells to settle), then keep time by themselves. So where they are is judged
+  // by the furthest of a while, and a seek aims ahead by what the last one was short. Their
+  // speed is never nudged: WebKit interrupts the sound for each change.
+  const JUDGE_MS = 1300;
+  let judgeFrom = 0;
+  let furthest = -Infinity;
+  /** Seeks since playing began. Two put it as right as the player can tell; more would only
+   * chase its errors, and each is heard. */
+  let tries = 0;
+  function keepSound(src: number, off: number, drift: number) {
+    const now = performance.now();
+    if (!judgeFrom) [judgeFrom, furthest] = [now, -Infinity];
+    // At first it is still where it started, which says nothing.
+    if (now - judgeFrom > JUDGE_MS / 2) furthest = Math.max(furthest, off);
+    if (now - judgeFrom < JUDGE_MS && Math.abs(off) < 1500) return;
+    setRate(clip.speed);
+    if (furthest === -Infinity) furthest = off;
+    if (Math.abs(furthest) > (tries < 2 ? drift : Math.max(400, drift * 2))) {
+      tries++;
+      if (Math.abs(furthest) < 800) lead.ms = Math.max(0, Math.min(800, lead.ms - furthest));
+      seekTo(Math.min(clip.out_ms - 1, src + lead.ms * clip.speed));
+    }
+    judgeFrom = 0;
+  }
   function seekTo(ms: number) {
     if (!el) return;
     if (seeking && performance.now() - seekAt < 4000) {
@@ -51,12 +82,14 @@
   }
   function onSeeked() {
     seeking = false;
+    judgeFrom = 0;
     if (want !== null) seekTo(want);
     ready();
   }
   /** The clock waits for a layer that should be playing but has nothing to show. */
   function ready() {
-    if (active && ed.playing && el && (seeking || el.readyState < 3) && !el.error) ed.stalled.add(clip.id);
+    // Sound alone catches up by itself; stopping the picture for it would show.
+    if (active && ed.playing && el && asset.kind !== "audio" && (seeking || el.readyState < 3) && !el.error) ed.stalled.add(clip.id);
     else ed.stalled.delete(clip.id);
   }
 
@@ -74,12 +107,20 @@
           // How far ahead of the clock it is, in the project's time. A little is made up by
           // playing slower or faster; a seek stops every layer until it is done.
           const off = (el.currentTime * 1000 - src) / clip.speed;
-          if (Math.abs(off) > drift * 4) seekTo(src);
-          else setRate(clip.speed * (Math.abs(off) > drift / 4 ? 1 - Math.max(-0.2, Math.min(0.2, off / 600)) : 1));
+          if (asset.kind === "audio") keepSound(src, off, drift);
+          else if (Math.abs(off) > drift * 4) seekTo(src);
+          else {
+            // Sound that is heard is changed too little to notice.
+            const [near, most] = !el.muted && el.volume > 0 ? [drift / 2, 0.04] : [drift / 4, 0.2];
+            setRate(clip.speed * (Math.abs(off) > near ? 1 - Math.max(-most, Math.min(most, off / 600)) : 1));
+          }
         }
         if (ed.holding) {
           if (!el.paused) el.pause();
-        } else if (el.paused) el.play().catch(() => {});
+        } else if (el.paused) {
+          judgeFrom = tries = 0;
+          el.play().catch(() => {});
+        }
       } else {
         if (!el.paused) el.pause();
         // The middle of the frame: its very start may show the one before.

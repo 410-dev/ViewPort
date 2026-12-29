@@ -74,6 +74,8 @@ Cargo 워크스페이스(`crates/*` + `src-tauri`), edition 2024.
   모델·ONNX Runtime은 번들하지 않는다(`models/README.md`).
 - `edit.rs`: 사진·영상 편집(`edit_media`, 사본 저장/원본 덮어쓰기). 영상은 FFmpeg, Android는 Media3(`platform::edit_video`).
   덮어쓰면 `media_replaced`(트리거가 썸네일·분석·변환본 정리)·얼굴 상자·구간 반복을 옮기고 `media::forget`으로 캐시를 비운다.
+- `projects.rs`: Pro 편집의 비디오 프로젝트(번들 `projects/`의 파일, 잠긴 번들은 암호화): 목록·저장·링크 재연결, 폴더로 내보내기·가져오기(같은 파일은 링크),
+  렌더링(FFmpeg `vp_media::project`, Android Media3 `ProjectRenderer.kt`). 모델과 `RenderPlan`은 `vp_core::project`(ARCHITECTURE 'Pro 편집').
 - `dedup.rs`: 중복 파일 찾기(크기 → 앞뒤 해시 → 전체 SHA-256, 샤드는 저장된 해시, `media_hash` 캐시)와 처리(삭제,
   샤드 안 공간 최적화 = `Shard::link` 공유 본문), 기록(`dup_report`, 라이브러리에만).
 
@@ -85,6 +87,9 @@ Cargo 워크스페이스(`crates/*` + `src-tauri`), edition 2024.
   `people/PeopleView`(인물·캐릭터 그룹, 이름 붙이기·합치기·"이 사람 아님"), `dedup/DedupDialog`(중복 파일 찾기·처리·기록),
   `edit/Editor`(뷰어 안 편집기, 기하 계산은 `edit/geometry.ts`가 `vp_core::edit` 미러). 파일을 덮어쓴 항목은
   `edit/versions.svelte.ts`의 버전이 미디어·썸네일 URL에 붙어 WebView 캐시를 피한다.
+- `pro/`: Pro 편집기(설정 `pro.enabled`가 켜져 있을 때만). `model.ts`(Rust 모델 미러 + 순수 편집 연산), `editor.svelte.ts`(상태, 모든 변경은 `change()`),
+  `ProEditorView`(배치) → `ProViewport`/`ProLayer`(미리보기), `ProTimeline`, `ProMedia`, `ProClip`, `ProOutput`, `ProPrefs`, `ProExport`; `ProjectsView`(비디오 프로젝트),
+  `FileBrowser`(모든 파일). 열린 프로젝트는 창마다 하나이고 `ProHost`가 `+page.svelte`에서 맨 위에 띄운다(`pro.svelte.ts`의 `openProject`/`closeProject`).
 - `views/`: 모든 보기는 `ViewProps`(`views/types.ts`)를 받고 `Selection`·`briefs` 캐시를 공유한다. 새 보기는 `views/index.ts`의
   `VIEWS`에, 새 열은 `views/columns.ts`의 `COLUMNS`에 항목 하나로 추가한다. 그리드·목록은 기본 스크롤바 대신
   `SectionScrollbar`(드래그, 구간 선, 드래그 중 구간 이름)를 쓴다. 구간은 검색 결과의 `sections`(가장 우선하는 정렬 키가
