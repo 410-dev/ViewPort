@@ -1121,7 +1121,7 @@
                 {/each}
               </div>
               {#each ghosts as g (g.key)}
-                <span class="ghost" style:left="{g.left}%" style:width="{g.width}%" onanimationend={() => (ghosts = ghosts.filter((x) => x.key !== g.key))}>
+                <span class="falling" style:left="{g.left}%" style:width="{g.width}%" onanimationend={() => (ghosts = ghosts.filter((x) => x.key !== g.key))}>
                   {#each g.tiles as p (p.key)}
                     {@render tile({ ...p, left: ((p.left - g.left) / g.width) * 100, width: (p.width / g.width) * 100 })}
                   {/each}
@@ -1736,7 +1736,7 @@
     background: var(--accent);
   }
   /* Removed blocks fall off while the rest waits, then closes up (see dropBlocks). */
-  .ghost {
+  .falling {
     position: absolute;
     top: 0;
     bottom: 0;
