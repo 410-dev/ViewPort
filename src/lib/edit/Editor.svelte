@@ -395,7 +395,7 @@
     seekPos(0);
   }
 
-  // ---- playing: the blocks one after another, over and over
+  // ---- playing: the blocks one after another, stopping at the end of the last
   /** The block the video is playing (or was last sought into). */
   let playIdx = 0;
 
@@ -405,8 +405,14 @@
     let i = Math.min(playIdx, blocks.length - 1);
     const x = blocks[i];
     if (!video.paused && (src >= x.b - 20 || src < x.a - 250)) {
-      // Next block (or back to the first), jumped to at once.
-      i = src < x.a - 250 ? i : (i + 1) % blocks.length;
+      if (src >= x.b - 20 && i === blocks.length - 1) {
+        // The end: it stays on the last frame.
+        video.pause();
+        seekPos(total - frameMs / 2);
+        return;
+      }
+      // The next block, jumped to at once.
+      if (src >= x.b - 20) i++;
       playIdx = i;
       pos = offsets[i];
       video.currentTime = blocks[i].a / 1000;

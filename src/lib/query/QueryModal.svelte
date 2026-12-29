@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { fade, pop } from "../ui/motion";
+  import { fade, pop, reduced, token } from "../ui/motion";
   import { onBack } from "../back.svelte";
   import { untrack } from "svelte";
   import { api, asCmdError, RATING_FIELD, type SavedQuery, type Vocabulary } from "../api";
   import { i18n, t, tx } from "../i18n.svelte";
   import { callAt, defaultOp, Lang, normalize, opAllowed, opArity, POSTFIX_OPS, quoteParam, splitParams } from "../query";
+  import { groupAt, placeAt, put, wrap, type Place } from "./build";
   import { prefs } from "../prefs.svelte";
   import Icon from "../ui/Icon.svelte";
   import QueryInput from "./QueryInput.svelte";
@@ -15,8 +16,10 @@
    * Query command editor: the text at the top is the source of truth; the four columns
    * below build one condition at a time (condition type → parameters → operator →
    * connective) and write it into the text. Putting the caret on an existing condition
-   * loads it into the columns for editing. On phones the columns become slides, one step
-   * at a time: condition → value → operator → connective, then back to the first.
+   * loads it into the columns: its values and operator are edited in place, while another
+   * condition type goes in as a new condition after it. A mark in the text shows where the
+   * next one goes. On phones the columns become slides, one step at a time: condition →
+   * value → operator → connective; only starting another condition goes back to the first.
    */
   let {
     initial,
@@ -47,9 +50,25 @@
   let track = $state<HTMLElement>();
   let settle: ReturnType<typeof setTimeout> | undefined;
 
+  let sliding = 0;
+  /** The WebView's own smooth scrolling is far too slow for steps taken one after another. */
   function go(i: number) {
     step = Math.max(0, Math.min(STEPS.length - 1, i));
-    track?.scrollTo({ left: step * track.clientWidth, behavior: "smooth" });
+    const el = track;
+    if (!el) return;
+    cancelAnimationFrame(sliding);
+    const [from, to] = [el.scrollLeft, step * el.clientWidth];
+    const ms = reduced() ? 0 : token("--t-pop", 220) * 0.6;
+    const t0 = performance.now();
+    // Snapping would pull every frame to a slide.
+    el.style.scrollSnapType = "none";
+    const frame = (now: number) => {
+      const k = ms > 0 ? Math.max(0, Math.min(1, (now - t0) / ms)) : 1;
+      el.scrollLeft = from + (to - from) * (1 - (1 - k) ** 3);
+      if (k < 1) sliding = requestAnimationFrame(frame);
+      else el.style.scrollSnapType = "";
+    };
+    sliding = requestAnimationFrame(frame);
   }
 
   /** A swipe moves between slides too; the step follows where it comes to rest. */
@@ -85,7 +104,8 @@
     span: null,
   });
   $effect(() => {
-    const src = text;
+    const src = result;
+    const shown = src === text;
     const timer = setTimeout(async () => {
       if (!src.trim()) {
         status = { ok: true, message: "", span: null };
@@ -97,7 +117,7 @@
       else {
         const kind = r.error.kind as Record<string, unknown> & { code: string };
         const vars = Object.fromEntries(Object.entries(kind).map(([k, v]) => [k, String(v)]));
-        status = { ok: false, message: tx(`qerr.${kind.code}`, kind.code, vars), span: r.span };
+        status = { ok: false, message: tx(`qerr.${kind.code}`, kind.code, vars), span: shown ? r.span : null };
       }
     }, 180);
     return () => clearTimeout(timer);
@@ -138,18 +158,28 @@
   const UNITS: Record<string, string[]> = { size: ["KB", "MB", "GB"], duration: ["s", "m", "h"] };
 
   // ---- live writing
-  // Every change in the columns rewrites the condition being built (the draft) in the text
-  // right away, complete or not. `target` is the draft's span; `appendAt` is set when the
-  // draft was appended to the end, so the joiner (AND/OR) before it follows the connective.
-  let appendAt = $state<number | null>(null);
+  // Every change in the columns rewrites the condition being built in the text right away,
+  // complete or not. `target` is its span. A new one (`draft`) is put into the text as it was
+  // before, at its place, with the connectives it needs there; without a draft, `target` is a
+  // condition that was in the text already, edited in place.
+  let caret = $state(untrack(() => initial.length));
+  let draft = $state<{ base: string; place: Place } | null>(null);
+  const joinWord = $derived((connective === "and" ? vocab?.and : vocab?.or) ?? connective);
+  /** A new condition is announced (its connective is there) but nothing is chosen yet. */
+  const blank = $derived(!!draft && !!target && target.start === target.end);
+  /** The query as it counts: without a connective that has no condition yet. */
+  const result = $derived(draft && blank ? draft.base : text);
+  /** Where the next command goes. */
+  const mark = $derived(draft && target ? target.end : lang ? placeAt(lang, text, caret).at : caret);
 
   function pickField(key: string) {
     if (mobile) go(1);
-    if (key === fieldKey) return;
+    // The type already chosen: on to its values.
+    if (target && key === fieldKey) return;
+    // Another type while on a condition of the text: a new one, after it.
+    if (!draft) target = null;
+    resetBuilder();
     fieldKey = key;
-    op = null;
-    params = [];
-    units = [];
     live();
   }
 
@@ -172,7 +202,7 @@
 
   function setConnective(c: "and" | "or") {
     connective = c;
-    live();
+    if (draft) live();
   }
 
   /** Picks the sources the condition names; extra picks push out the oldest past the operator's limit. */
@@ -189,11 +219,6 @@
     connective = c;
     nextCondition();
     go(0);
-  }
-
-  function finishStep() {
-    finish();
-    if (mobile) go(0);
   }
 
   function resetBuilder() {
@@ -224,70 +249,130 @@
     return negate ? `${vocab.not} ${call}` : call;
   }
 
-  /** Writes the draft into the text. */
+  /** Writes the condition into the text. */
   function live() {
-    if (!vocab) return;
+    if (!lang || !vocab) return;
     const cond = draftText() ?? "";
-    if (target && appendAt === null) {
-      // Editing a condition already in the text, in place.
+    if (target && !draft) {
       text = text.slice(0, target.start) + cond + text.slice(target.end);
       target = { start: target.start, end: target.start + cond.length };
+    } else {
+      if (!draft) {
+        if (!cond) return;
+        // Phones choose the connective in the last step: not the one from some earlier time.
+        if (mobile) connective = "and";
+        draft = { base: text, place: placeAt(lang, text, caret) };
+      }
+      const r = put(draft.base, draft.place, cond, joinWord);
+      text = r.text;
+      target = { start: r.start, end: r.end };
+    }
+    caret = target.end;
+    input?.moved(caret);
+  }
+
+  /** Leaves the condition as it is; the columns clear and the next one goes in at `pos`. */
+  function settleAt(pos: number) {
+    target = null;
+    draft = null;
+    resetBuilder();
+    caret = pos;
+    input?.moved(pos);
+  }
+
+  /** Ends the condition: it stays in the text and the columns clear for a new one. */
+  function finish() {
+    settleAt(target?.end ?? caret);
+    // Phones would raise the keyboard over the slides.
+    if (!mobile) input.focusAt(caret);
+  }
+
+  /** Ends the condition and announces the next one with the chosen connective. */
+  function nextCondition() {
+    // Announced already, with another connective perhaps: from the start again.
+    if (draft && blank) {
+      const { base, place } = draft;
+      text = base;
+      settleAt(place.at);
+    } else finish();
+    announce();
+  }
+
+  /** The text as `announce` left it. */
+  let announced = "";
+  function announce() {
+    if (!lang || !text.trim()) return;
+    draft = { base: text, place: placeAt(lang, text, caret) };
+    const r = put(draft.base, draft.place, "", joinWord);
+    text = announced = r.text;
+    target = { start: r.start, end: r.end };
+    caret = r.end;
+    input?.moved(caret);
+  }
+
+  // ---- groups (parentheses)
+  /** The group just opened and still empty: what the text was, to take it back. */
+  let opened = $state<{ text: string; base: string; caret: number; joined: boolean } | null>(null);
+  const spot = $derived(draft && blank ? draft.place.at : mark);
+  /** The group the next command goes into. */
+  const group = $derived(lang ? groupAt(lang, result, spot) : null);
+
+  /** Puts the selected conditions in parentheses, or opens a pair for the ones to come. */
+  function openGroup() {
+    if (!lang) return;
+    const sel = input.takeSelection();
+    const wrapped = sel && wrap(lang, text, sel.from, sel.to);
+    if (wrapped) {
+      text = wrapped.text;
+      settleAt(wrapped.end);
       return;
     }
-    if (!target && !cond) return;
-    const head = target ? text.slice(0, appendAt!) : text.replace(/\s+$/, "");
-    const tail = target ? text.slice(target.end) : "";
-    const joiner = head.trim() ? ` ${connective === "and" ? vocab.and : vocab.or} ` : "";
-    appendAt = head.length;
-    text = head + joiner + cond + tail;
-    target = { start: head.length + joiner.length, end: head.length + joiner.length + cond.length };
+    const joined = blank;
+    if (mobile && !joined) connective = "and";
+    const [base, place] = draft && blank ? [draft.base, draft.place] : [text, placeAt(lang, text, target?.end ?? caret)];
+    const r = put(base, place, "()", joinWord);
+    opened = { text: r.text, base, caret: place.at, joined };
+    text = r.text;
+    settleAt(r.start + 1);
+    if (mobile) go(0);
   }
 
-  /** Ends the draft: it stays in the text and the columns clear for a new condition. */
-  function finish() {
-    target = null;
-    appendAt = null;
-    resetBuilder();
-    // Phones would raise the keyboard over the slides.
-    if (!mobile) queueMicrotask(() => input.focus());
-  }
-
-  /** Ends the draft and starts the next one right away, joined with the chosen connective. */
-  function nextCondition() {
-    finish();
-    if (text.trim()) live2Joiner();
-  }
-
-  /** Writes just the joiner for the next condition (the draft that follows replaces it). */
-  function live2Joiner() {
-    if (!vocab) return;
-    const head = text.replace(/\s+$/, "");
-    const joiner = ` ${connective === "and" ? vocab.and : vocab.or} `;
-    appendAt = head.length;
-    text = head + joiner;
-    target = { start: text.length, end: text.length };
-  }
-
-  /** A joiner with no condition after it is dropped before applying. */
-  function dropEmptyDraft() {
-    if (target && appendAt !== null && target.start === target.end) {
-      text = text.slice(0, appendAt) + text.slice(target.end);
-      target = null;
-      appendAt = null;
+  /** On past the group's closing parenthesis (written if it is missing); an empty group goes. */
+  function closeGroup() {
+    if (!group) return;
+    const [src, at, g] = [result, spot, group];
+    if (g.empty) {
+      const back = opened?.text === src ? opened : null;
+      text = back ? back.base : src.slice(0, g.start) + src.slice(g.end ?? g.start + 1);
+      settleAt(back ? back.caret : g.start);
+      if (back?.joined) announce();
+    } else if (g.end === null) {
+      text = `${src.slice(0, at)})${src.slice(at)}`;
+      settleAt(at + 1);
+    } else {
+      text = src;
+      settleAt(g.end);
     }
   }
 
   function apply() {
-    dropEmptyDraft();
-    onapply(text);
+    onapply(result);
   }
 
   /** Loads the condition under the caret into the columns. */
-  function onCaret(caret: number) {
+  function onCaret(at: number) {
+    // Off to another condition: a connective waiting for its condition goes. (Not when the
+    // text was typed in, nor right behind it, to go on by hand.)
+    if (draft && blank && text === announced && at < draft.place.at) {
+      text = draft.base;
+      input.moved(at);
+    }
+    caret = at;
+    draft = null;
     if (!lang || !vocab) return;
-    const call = callAt(lang, text, caret);
-    appendAt = null;
+    const call = callAt(lang, text, at);
     if (!call) {
+      if (target) resetBuilder();
       target = null;
       return;
     }
@@ -321,7 +406,7 @@
   async function save() {
     saveError = "";
     try {
-      await api.saveQuery(editing?.id ?? null, label.trim(), text);
+      await api.saveQuery(editing?.id ?? null, label.trim(), result);
       savedFlash = true;
       setTimeout(() => (savedFlash = false), 1500);
       onsaved();
@@ -357,6 +442,7 @@
           {lang}
           {vocab}
           error={status.span}
+          {mark}
           rows={5}
           placeholder={t("query.placeholder")}
           oncaret={onCaret}
@@ -400,10 +486,22 @@
         </div>
       {/if}
 
+      {#snippet groupButtons()}
+        <div class="group">
+          <button class="item" disabled={!!target && !blank && !complete} title={t("query.groupHint")} onclick={openGroup}><b>(</b>{t("query.groupOpen")}</button>
+          <button class="item" disabled={!group || (!!target && !blank && !complete)} onclick={closeGroup}
+            ><b>)</b>{t(group?.empty ? "query.groupCancel" : "query.groupClose")}</button
+          >
+        </div>
+      {/snippet}
       <div class="cols" class:carousel={mobile} bind:this={track} onscroll={mobile ? onTrackScroll : undefined}>
         <section class="col">
           <h3>{t("query.colKind")}</h3>
           <div class="items">
+            {#if mobile}{@render groupButtons()}{/if}
+            {#if mobile && target && !draft}
+              <p class="hint edit"><Icon name="pencil" size={12} />{t("query.editingHint")}</p>
+            {/if}
             {#each vocab?.fields ?? [] as f (f.key)}
               <button class="item" class:on={fieldKey === f.key} onclick={() => pickField(f.key)}>{f.name}</button>
             {/each}
@@ -504,7 +602,7 @@
             {#if mobile}
               <p class="hint">{t("query.joinHint")}</p>
               {#each [["and", vocab?.and ?? "AND"], ["or", vocab?.or ?? "OR"]] as [c, word] (c)}
-                <button class="item join" disabled={!!target && !complete} onclick={() => joinNext(c as "and" | "or")}>
+                <button class="item join" disabled={!!target && !blank && !complete} onclick={() => joinNext(c as "and" | "or")}>
                   <Icon name="plus" size={14} />{t("query.joinNext", { word })}
                 </button>
               {/each}
@@ -512,13 +610,14 @@
               <button class="item" class:on={connective === "and"} onclick={() => setConnective("and")}>{vocab?.and ?? "AND"}</button>
               <button class="item" class:on={connective === "or"} onclick={() => setConnective("or")}>{vocab?.or ?? "OR"}</button>
             {/if}
+            {@render groupButtons()}
             <div class="divider"></div>
             <button class="item" class:on={negate} disabled={isSort} onclick={() => {
                 negate = !negate;
                 live();
               }}>{t("query.negate", { not: vocab?.not ?? "NOT" })}</button>
             <p class="hint">{t("query.precedence", { and: vocab?.and ?? "AND", or: vocab?.or ?? "OR" })}</p>
-            {#if target && appendAt === null}
+            {#if target && !draft}
               <p class="hint edit"><Icon name="pencil" size={12} />{t("query.editingHint")}</p>
             {/if}
           </div>
@@ -532,14 +631,14 @@
         {#if step < STEPS.length - 1}
           <button class="btn" disabled={step === 0 && !field} onclick={() => go(step + 1)}>{t("query.nextStep")}<Icon name="chevronRight" size={14} /></button>
         {:else}
-          <button class="btn" disabled={!target || !complete} onclick={finishStep}>{t("query.finish")}</button>
+          <button class="btn" disabled={!target || !complete} onclick={finish}>{t("query.finish")}</button>
         {/if}
         <button class="btn primary" disabled={!status.ok} onclick={apply}>{t("query.apply")}</button>
       </footer>
     {:else}
       <footer>
         <button class="btn wide-1" disabled={!target || !complete} onclick={finish}>{t("query.finish")}</button>
-        <button class="btn wide-2" disabled={!!target && !complete} onclick={nextCondition}>{t("query.next")}</button>
+        <button class="btn wide-2" disabled={!!target && !blank && !complete} onclick={nextCondition}>{t("query.next")}</button>
         <button class="btn primary wide-3" disabled={!status.ok} onclick={apply}>{t("query.apply")}</button>
         <button class="btn wide-4" onclick={onclose}>{t("common.close")}</button>
       </footer>
@@ -698,6 +797,21 @@
   .item:disabled {
     opacity: 0.4;
     cursor: default;
+  }
+  .group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .group .item {
+    justify-content: center;
+    padding: 0 8px;
+    text-align: center;
+  }
+  .group b {
+    color: var(--syn-keyword);
+    font-size: 16px;
   }
   .param {
     display: flex;

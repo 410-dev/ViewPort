@@ -14,6 +14,11 @@ export function broadcast(kind: SyncKind, ids?: number[]) {
   emit(EVENT, { kind, ids, from: windowLabel() }).catch(() => {});
 }
 
+/** Like `broadcast`, but this window hears it too (from a view over the library, to the library). */
+export function broadcastAll(kind: SyncKind, ids?: number[]) {
+  emit(EVENT, { kind, ids, from: "" }).catch(() => {});
+}
+
 /** Calls `f` when another window changed `kind`. */
 export function onSync(kind: SyncKind, f: (ids?: number[]) => void): Promise<UnlistenFn> {
   return listen<{ kind: SyncKind; ids?: number[]; from: string }>(EVENT, (e) => {

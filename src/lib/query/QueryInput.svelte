@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { api, type Vocabulary } from "../api";
   import { t, tx } from "../i18n.svelte";
   import { pop } from "../ui/motion";
@@ -15,6 +16,7 @@
     error = null,
     rows = 4,
     placeholder = "",
+    mark = null,
     oncaret,
     onsubmit,
   }: {
@@ -24,6 +26,8 @@
     error?: { start: number; end: number } | null;
     rows?: number;
     placeholder?: string;
+    /** Where a command chosen outside goes: shown as a caret of its own. */
+    mark?: number | null;
     oncaret?: (caret: number) => void;
     onsubmit?: () => void;
   } = $props();
@@ -34,6 +38,18 @@
 
   const tokens = $derived<Token[]>(lang ? lang.tokenize(value) : [{ kind: "text", text: value, start: 0 }]);
 
+  let focused = $state(false);
+  let markEl = $state<HTMLElement | null>(null);
+  const shownMark = $derived(mark !== null && !(focused && mark === caret) ? Math.min(mark, value.length) : null);
+  /** Tokens, cut in two where the mark is. */
+  const parts = $derived.by(() => {
+    const at = shownMark;
+    return tokens.flatMap((tk) => {
+      const k = at === null ? 0 : at - tk.start;
+      return k > 0 && k < tk.text.length ? [{ ...tk, text: tk.text.slice(0, k) }, { ...tk, text: tk.text.slice(k), start: at! }] : [tk];
+    });
+  });
+
   type Item = { label: string; insert: string; detail?: string };
   let items = $state<Item[]>([]);
   let active = $state(0);
@@ -41,19 +57,41 @@
   let open = $state(false);
   let reqId = 0;
 
-  export function focus() {
-    ta?.focus();
+  export function focusAt(pos: number) {
+    tick().then(() => {
+      ta?.focus();
+      ta?.setSelectionRange(pos, pos);
+      caret = pos;
+    });
   }
 
-  /** Replaces `start..end` with `text` and puts the caret after it. */
-  export function replace(start: number, end: number, text: string) {
-    value = value.slice(0, start) + text + value.slice(end);
-    const pos = start + text.length;
-    queueMicrotask(() => {
-      ta.focus();
-      ta.setSelectionRange(pos, pos);
-      syncCaret();
-    });
+  /** The text was changed from outside, and goes on at `pos`: brings that into view. (The
+   *  selection is only touched while focused: elsewhere it could raise the keyboard.) */
+  export async function moved(pos: number) {
+    caret = pos;
+    await tick();
+    if (!ta) return;
+    if (document.activeElement === ta) ta.setSelectionRange(pos, pos);
+    if (!markEl) return;
+    const [top, line] = [markEl.offsetTop, markEl.offsetHeight];
+    if (top < ta.scrollTop + line * 0.5) ta.scrollTop = Math.max(0, top - line * 0.5);
+    else if (top + line * 1.5 > ta.scrollTop + ta.clientHeight) ta.scrollTop = top + line * 1.5 - ta.clientHeight;
+    syncScroll();
+  }
+
+  /** The part last selected. Kept here: pressing a button beside the text drops the selection. */
+  let picked: { from: number; to: number; of: string } | null = null;
+  function onSelection() {
+    if (!ta || document.activeElement !== ta) return;
+    const [from, to] = [ta.selectionStart, ta.selectionEnd];
+    picked = to > from ? { from, to, of: value } : null;
+  }
+
+  /** Takes the selected part of the text, if any and if the text is still the same. */
+  export function takeSelection(): { from: number; to: number } | null {
+    const p = picked;
+    picked = null;
+    return p?.of === value ? p : null;
   }
 
   async function refreshCompletions() {
@@ -72,6 +110,7 @@
           { label: vocab.sort_asc, insert: vocab.sort_asc + "(", detail: t("query.sort") },
           { label: vocab.sort_desc, insert: vocab.sort_desc + "(", detail: t("query.sort") },
           { label: vocab.not, insert: vocab.not + " ", detail: t("query.not") },
+          { label: "(", insert: "(", detail: t("query.group") },
         ];
       }
       list = list.filter((it) => starts(it.label, ctx.prefix));
@@ -145,9 +184,13 @@
 
   function syncCaret() {
     caret = ta.selectionStart;
+    syncScroll();
+    oncaret?.(caret);
+  }
+
+  function syncScroll() {
     hl.scrollTop = ta.scrollTop;
     hl.scrollLeft = ta.scrollLeft;
-    oncaret?.(caret);
   }
 
   function underline(tk: Token) {
@@ -157,9 +200,13 @@
   }
 </script>
 
+<svelte:document onselectionchange={onSelection} />
+
+{#snippet here()}<i class="mark" bind:this={markEl}></i>{/snippet}
+
 <div class="area">
-  <pre bind:this={hl} aria-hidden="true">{#each tokens as tk, i (i)}<span class="t-{tk.kind}" class:err={underline(tk)}>{tk.text}</span
-      >{/each}{" "}</pre>
+  <pre bind:this={hl} aria-hidden="true">{#each parts as tk, i (i)}{#if tk.start === shownMark}{@render here()}{/if}<span class="t-{tk.kind}" class:err={underline(tk)}>{tk.text}</span
+      >{/each}{#if shownMark === value.length}{@render here()}{/if}{" "}</pre>
   <textarea
     bind:this={ta}
     bind:value
@@ -177,9 +224,13 @@
     onkeyup={(e) => {
       if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(e.key) && !open) syncCaret();
     }}
-    onscroll={syncCaret}
+    onscroll={syncScroll}
+    onfocus={() => (focused = true)}
     onkeydown={onKey}
-    onblur={() => setTimeout(() => (open = false), 150)}
+    onblur={() => {
+      focused = false;
+      setTimeout(() => (open = false), 150);
+    }}
   ></textarea>
   {#if open}
     <ul class="menu" role="listbox" transition:pop={{ y: -4, duration: 140 }}>
@@ -268,6 +319,28 @@
   }
   .t-punct {
     color: var(--faint);
+  }
+  /* Takes no room, so the text stays under the textarea's. */
+  .mark {
+    position: relative;
+    display: inline;
+  }
+  .mark::before {
+    content: "";
+    position: absolute;
+    left: -1px;
+    bottom: -0.2em;
+    width: 2.5px;
+    height: 1.45em;
+    border-radius: 2px;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+    animation: mark-blink 1.1s steps(1) infinite;
+  }
+  @keyframes mark-blink {
+    60% {
+      opacity: 0.25;
+    }
   }
   .err {
     text-decoration: wavy underline var(--danger);

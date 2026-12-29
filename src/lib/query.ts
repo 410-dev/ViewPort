@@ -147,15 +147,24 @@ export class Lang {
   keywords = new Set<string>();
   sortNames = new Set<string>();
   opNames = new Set<string>();
+  notWords: Set<string>;
+  vocab: Vocabulary;
 
-  constructor(public vocab: Vocabulary) {
-    for (const k of [vocab.and, vocab.or, vocab.not, "and", "or", "not", "그리고", "혹은", "또는", "및", "아님"]) {
+  constructor(vocab: Vocabulary) {
+    this.vocab = vocab;
+    this.notWords = new Set([vocab.not, "not", "아님", "!"].map(normalize));
+    // Mirrors `vp_query::lang::{AND, OR, NOT}`.
+    for (const k of [vocab.and, vocab.or, "and", "or", "&&", "||", "그리고", "혹은", "또는", "및", ...this.notWords]) {
       this.keywords.add(normalize(k));
     }
     for (const s of [vocab.sort_asc, vocab.sort_desc, "정렬", "오름차순", "내림차순", "sort", "asc", "desc"]) {
       this.sortNames.add(normalize(s));
     }
     for (const o of vocab.ops) this.opNames.add(normalize(o.name));
+  }
+
+  isNot(word: string) {
+    return this.notWords.has(normalize(word));
   }
 
   field(name: string) {
@@ -211,6 +220,12 @@ export class Lang {
             k++;
           }
           const name = src.slice(i, j);
+          if (!name) {
+            // `그리고 (`: a group, not a condition.
+            push("punct", j + 1);
+            callStack.push(false);
+            continue;
+          }
           push(this.sortNames.has(normalize(name)) ? "sort" : "field", j);
           push("punct", j + 1);
           callStack.push(true);

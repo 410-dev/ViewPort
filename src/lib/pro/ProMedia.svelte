@@ -11,6 +11,10 @@
   import { fmtDuration } from "../format";
   import { t } from "../i18n.svelte";
   import { quoteParam } from "../query";
+  import FilterPopover from "../query/FilterPopover.svelte";
+  import QueryModal from "../query/QueryModal.svelte";
+  import { broadcastAll } from "../sync";
+  import { portal } from "../ui/portal";
   import Icon, { type IconName } from "../ui/Icon.svelte";
   import Select from "../ui/Select.svelte";
   import { isAudioFile, type ProEditor } from "./editor.svelte";
@@ -50,6 +54,10 @@
     if (q && !/[()]/.test(q)) q = `name(contains:${quoteParam(q)})`;
     return q ? `(${q}) AND ${kind}` : kind;
   });
+
+  /** The library's own filter form and query editor, on this search. */
+  let filtering = $state(false);
+  let editingQuery = $state(false);
 
   let seq = 0;
   $effect(() => {
@@ -134,11 +142,13 @@
     </div>
   {/if}
   <div class="findbar">
-    <label class="input find">
+    <div class="input find">
       <Icon name="search" size={14} />
       <input placeholder={t("pro.media.search")} aria-label={t("pro.media.search")} bind:value={last.query} spellcheck="false" autocapitalize="off" />
       {#if last.query}<button class="clear" onclick={() => (last.query = "")} aria-label={t("pro.media.clear")}><Icon name="x" size={12} /></button>{/if}
-    </label>
+      <button class="icon-btn sm" class:on={filtering} title={t("tb.basic")} aria-label={t("tb.basic")} onclick={() => (filtering = !filtering)}><Icon name="filter" size={14} /></button>
+      <button class="icon-btn sm" title={t("tb.advanced")} aria-label={t("tb.advanced")} onclick={() => (editingQuery = true)}><Icon name="code" size={15} /></button>
+    </div>
     <Select
       value={String(last.source ?? "")}
       options={[{ value: "", label: t("side.all") }, ...sources.map((s) => ({ value: String(s.id), label: s.name }))]}
@@ -181,6 +191,23 @@
   </div>
 </div>
 
+{#if filtering}
+  <FilterPopover onquery={(text) => (last.query = text)} onclose={() => (filtering = false)} />
+{/if}
+{#if editingQuery}
+  <div use:portal>
+    <QueryModal
+      initial={last.query}
+      onapply={(text) => {
+        last.query = text;
+        editingQuery = false;
+      }}
+      onclose={() => (editingQuery = false)}
+      onsaved={() => broadcastAll("saved")}
+    />
+  </div>
+{/if}
+
 <style>
   .media {
     display: flex;
@@ -198,6 +225,8 @@
   }
   .find {
     flex: 1;
+    min-width: 0;
+    padding-right: 4px;
     display: flex;
     align-items: center;
     gap: 7px;
@@ -210,6 +239,9 @@
     background: none;
     color: inherit;
     font: inherit;
+  }
+  .find .icon-btn {
+    margin-left: -4px;
   }
   .clear {
     display: grid;

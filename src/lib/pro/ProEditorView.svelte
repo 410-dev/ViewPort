@@ -177,8 +177,8 @@
   );
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
-      // A dialog over the editor (choosing a folder) has its own keys.
-      if (isTyping(e) || document.querySelector(".scrim")) return;
+      // A dialog over the editor (choosing a folder, the query editor or filter) has its own keys.
+      if (isTyping(e) || document.querySelector(".scrim, .pop-scrim")) return;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       if (mod && key === "z") e.shiftKey ? ed.redo() : ed.undo();

@@ -1,10 +1,8 @@
 <script lang="ts">
-  import { fade, pop } from "../ui/motion";
-  import { onBack } from "../back.svelte";
   import type { Settings, SourceRow } from "../api";
   import { t } from "../i18n.svelte";
   import { savePrefs, ui } from "../prefs.svelte";
-  import BasicSearch from "../query/BasicSearch.svelte";
+  import FilterPopover from "../query/FilterPopover.svelte";
   import Dropdown from "../ui/Dropdown.svelte";
   import Icon from "../ui/Icon.svelte";
   import { VIEWS } from "../views";
@@ -55,9 +53,6 @@
 
   let search: HTMLInputElement;
   let basic = $state(false);
-  $effect(() => {
-    if (basic) return onBack(() => (basic = false));
-  });
 
   export function focusSearch() {
     search?.focus();
@@ -190,10 +185,7 @@
 </div>
 
 {#if basic}
-  <div class="pop-scrim" role="presentation" transition:fade onclick={() => (basic = false)}></div>
-  <div class="pop" transition:pop={{ base: "translateX(-50%)" }}>
-    <BasicSearch onquery={(text) => (query = text)} onclose={() => (basic = false)} />
-  </div>
+  <FilterPopover onquery={(text) => (query = text)} onclose={() => (basic = false)} />
 {/if}
 
 <style>
@@ -307,25 +299,5 @@
   .tile {
     width: 96px;
     accent-color: var(--accent);
-  }
-  .pop-scrim {
-    position: fixed;
-    inset: 0;
-    z-index: 30;
-  }
-  .pop {
-    position: fixed;
-    top: 50px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 31;
-    width: min(520px, calc(100vw - 24px));
-    max-height: calc(100dvh - 66px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    box-shadow: var(--shadow);
   }
 </style>
