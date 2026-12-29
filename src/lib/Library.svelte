@@ -45,6 +45,11 @@
   import QueryModal from "./query/QueryModal.svelte";
   import SettingsPanel from "./settings/SettingsPanel.svelte";
   import PeopleView from "./people/PeopleView.svelte";
+  import FileBrowser from "./pro/FileBrowser.svelte";
+  import ProjectsView from "./pro/ProjectsView.svelte";
+  import { libraryFilter } from "./pro/files";
+  import { proOn } from "./pro/pro.svelte";
+  import { renderedListeners } from "./pro/render.svelte";
   import ShardDialog from "./shard/ShardDialog.svelte";
   import ShardPanel from "./shard/ShardPanel.svelte";
   import Sidebar from "./shell/Sidebar.svelte";
@@ -146,6 +151,8 @@
   let showSettings = $state(false);
   let showPeople = $state(false);
   let showDedup = $state(false);
+  let showProjects = $state(false);
+  let showFiles = $state(false);
   let sourceDialog = $state<{ source: SourceRow | null } | null>(null);
   let shardDialog = $state(false);
   /** Source id of the shard being managed (or unlocked). */
@@ -267,9 +274,25 @@
   const effectiveQuery = $derived.by(() => {
     let q = query.trim();
     if (q && !/[()]/.test(q)) q = `name(contains:${quoteParam(q)})`;
-    if (ui().media_only) q = q ? `(${q}) AND NOT type(nonmedia)` : "NOT type(nonmedia)";
+    const only = libraryFilter(ui().media_only, settings?.scan.include_nonmedia ?? false);
+    if (only) q = q ? `(${q}) AND ${only}` : only;
     return q;
   });
+
+  // Turning the Pro editor on makes scans record every file: look again at once. A video
+  // it rendered is new in the library.
+  // svelte-ignore state_referenced_locally
+  if (!embedded) {
+    let was = proOn();
+    $effect(() => {
+      const now = proOn();
+      if (now && !was && !secondary) for (const s of untrack(() => sources)) if (s.enabled) api.scanSource(s.id).catch(() => {});
+      was = now;
+    });
+    const rendered = () => runSearch(false);
+    renderedListeners.add(rendered);
+    onDestroy(() => renderedListeners.delete(rendered));
+  }
 
   let searchSeq = 0;
   /** A search is running whose results will replace the listing. */
@@ -1137,6 +1160,8 @@
         onsettings={() => (showSettings = true)}
         onpeople={embedded ? undefined : () => (showPeople = true)}
         ondedup={embedded ? undefined : () => (showDedup = true)}
+        onprojects={embedded || !proOn() ? undefined : () => (showProjects = true)}
+        onfiles={embedded || !proOn() ? undefined : () => (showFiles = true)}
         onclose={close}
         onsave={() => api.saveBundle().catch((e) => alert(asCmdError(e).message))}
         onrename={async (name) => {
@@ -1575,6 +1600,20 @@
       query = q;
       showPeople = false;
     }}
+  />
+{/if}
+
+{#if showProjects && proOn()}
+  <ProjectsView {sources} onclose={() => (showProjects = false)} onimported={() => runSearch(false)} />
+{/if}
+
+{#if showFiles && proOn()}
+  <FileBrowser
+    {sources}
+    scanning={Object.values(scans).some((s) => !s.done)}
+    hidden={viewing != null}
+    onopen={openViewer}
+    onclose={() => (showFiles = false)}
   />
 {/if}
 

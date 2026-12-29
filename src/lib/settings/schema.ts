@@ -3,6 +3,7 @@
  * (`bundle`) or the device settings (`app`); the panel renders and saves them. Adding a
  * setting means adding the Rust field (vp-core/settings.rs) and one entry here.
  */
+import type { AppSettings } from "../api";
 import type { Key } from "../i18n.svelte";
 import type { IconName } from "../ui/Icon.svelte";
 
@@ -45,6 +46,11 @@ const app = (f: Omit<Base, "target">) => ({ ...f, target: "app" as const });
 const bundle = (f: Omit<Base, "target">) => ({ ...f, target: "bundle" as const });
 
 const key = (path: string, label: Key): Field => ({ kind: "list", ...bundle({ path: `keys.${path}`, label }) });
+
+/** Sections and groups that show only while a setting of this device is on. */
+export const ONLY_WITH: Record<string, (app: AppSettings) => boolean> = {
+  pro: (a) => a.pro.enabled,
+};
 
 /** Settings with no effect on phones and tablets (WebView switches, windows, tray, FFmpeg). */
 export const DESKTOP_ONLY = new Set([
@@ -474,6 +480,63 @@ export const SECTIONS: Section[] = [
           { kind: "number", ...bundle({ path: "analysis.character_threshold", label: "set.analysis.charThreshold" }), min: 5, max: 99, step: 1, scale: 0.01, unit: "%" },
           { kind: "number", ...bundle({ path: "analysis.character_crop_scale", label: "set.analysis.cropScale", help: "set.analysis.cropScale.help" }), min: 1, max: 6, step: 0.1, unit: "×" },
           { kind: "number", ...bundle({ path: "analysis.same_face_iou", label: "set.analysis.sameFace", help: "set.analysis.sameFace.help" }), min: 10, max: 95, step: 5, scale: 0.01, unit: "%" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "pro_editor",
+    icon: "film",
+    title: "set.pro",
+    groups: [
+      {
+        note: "set.pro.note",
+        fields: [{ kind: "toggle", ...app({ path: "pro.enabled", label: "set.pro.enabled", help: "set.pro.enabled.help" }) }],
+      },
+    ],
+  },
+  {
+    id: "pro",
+    icon: "sliders",
+    title: "set.proEditor",
+    groups: [
+      {
+        title: "set.pro.files",
+        fields: [
+          { kind: "toggle", ...app({ path: "pro.show_audio", label: "set.pro.showAudio", help: "set.pro.showAudio.help" }) },
+          { kind: "list", ...app({ path: "pro.audio_extensions", label: "set.pro.audioExt" }) },
+        ],
+      },
+      {
+        title: "set.pro.editing",
+        fields: [
+          { kind: "toggle", ...app({ path: "pro.ripple", label: "set.pro.ripple", help: "set.pro.ripple.help" }) },
+          { kind: "toggle", ...app({ path: "pro.snap", label: "set.pro.snap", help: "set.pro.snap.help" }) },
+          { kind: "number", ...app({ path: "pro.snap_px", label: "set.pro.snapPx" }), min: 1, max: 60, step: 1, unit: "px" },
+          { kind: "toggle", ...app({ path: "pro.hold_zoom", label: "set.pro.holdZoom", help: "set.pro.holdZoom.help" }) },
+          { kind: "number", ...app({ path: "pro.hold_zoom_secs", label: "set.pro.holdZoomSecs" }), min: 1, max: 600, step: 1, unit: "s" },
+          { kind: "number", ...app({ path: "pro.clip_hold_ms", label: "set.pro.clipHold", help: "set.pro.clipHold.help" }), min: 100, max: 1500, step: 50, unit: "ms" },
+          { kind: "number", ...app({ path: "pro.image_secs", label: "set.pro.imageSecs" }), min: 0.1, max: 600, step: 0.5, unit: "s" },
+          { kind: "number", ...app({ path: "pro.track_px", label: "set.pro.trackPx" }), min: 36, max: 160, step: 4, unit: "px" },
+          { kind: "number", ...app({ path: "pro.track_px_full", label: "set.pro.trackPxFull" }), min: 36, max: 240, step: 4, unit: "px" },
+          { kind: "number", ...app({ path: "pro.undo_steps", label: "set.editUndoSteps" }), min: 1, max: 10000, step: 10 },
+          { kind: "number", ...app({ path: "pro.autosave_ms", label: "set.pro.autosave" }), min: 200, max: 60000, step: 100, unit: "ms" },
+        ],
+      },
+      {
+        title: "set.pro.newProjects",
+        fields: [
+          { kind: "number", ...app({ path: "pro.width", label: "pro.width" }), min: 16, max: 8192, step: 2, unit: "px" },
+          { kind: "number", ...app({ path: "pro.height", label: "pro.height" }), min: 16, max: 8192, step: 2, unit: "px" },
+          { kind: "number", ...app({ path: "pro.fps", label: "pro.fps" }), min: 1, max: 120, step: 1 },
+        ],
+      },
+      {
+        title: "set.pro.output",
+        fields: [
+          { kind: "number", ...app({ path: "pro.bitrate_mbps", label: "set.pro.bitrate", help: "set.pro.bitrate.help" }), min: 0, max: 200, step: 1, unit: "Mbps" },
+          { kind: "number", ...app({ path: "pro.lookahead_ms", label: "set.pro.lookahead", help: "set.pro.lookahead.help" }), min: 0, max: 10000, step: 100, unit: "ms" },
+          { kind: "number", ...app({ path: "pro.drift_ms", label: "set.pro.drift", help: "set.pro.drift.help" }), min: 30, max: 1000, step: 10, unit: "ms" },
         ],
       },
     ],

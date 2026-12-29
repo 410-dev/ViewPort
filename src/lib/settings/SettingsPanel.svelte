@@ -22,7 +22,7 @@
   import { applyPrefs, prefs } from "../prefs.svelte";
   import Icon from "../ui/Icon.svelte";
   import { COLUMNS } from "../views/columns";
-  import { DESKTOP_ONLY, SECTIONS as ALL_SECTIONS, type Field } from "./schema";
+  import { DESKTOP_ONLY, ONLY_WITH, SECTIONS as ALL_SECTIONS, type Field } from "./schema";
   import { isMobile } from "../platform";
   import { broadcast } from "../sync";
 
@@ -65,7 +65,7 @@
   }
 
   // Mobile leaves out what only applies to desktop.
-  const SECTIONS = isMobile
+  const DEVICE_SECTIONS = isMobile
     ? ALL_SECTIONS.map((s) => ({
         ...s,
         groups: s.groups
@@ -77,11 +77,14 @@
       })).filter((s) => s.groups.length)
     : ALL_SECTIONS;
 
+  // Some only show while what they set up is turned on.
+  const SECTIONS = $derived(DEVICE_SECTIONS.filter((s) => ONLY_WITH[s.id]?.(appDraft) ?? true));
+
   const ACCENTS = ["#6b7cff", "#4f8cff", "#2bb4a0", "#3ecf8e", "#e0a43a", "#f06a6d", "#d36bd8", "#9aa0ad"];
 
   // ---- navigation and scroll spy
   let scroller: HTMLDivElement;
-  let active = $state(SECTIONS[0].id);
+  let active = $state(DEVICE_SECTIONS[0].id);
   let filter = $state("");
   const visibleSections = $derived(
     filter.trim()

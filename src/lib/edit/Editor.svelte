@@ -1,9 +1,11 @@
 <script lang="ts">
   import { flushSync, onDestroy, untrack } from "svelte";
-  import { api, asCmdError, frameUrl, type EditSpec, type KeyBindings, type LoopSegment, type MediaBrief, type SaveMode } from "../api";
-  import { t } from "../i18n.svelte";
+  import { api, asCmdError, frameUrl, type EditSpec, type ProjectRow, type KeyBindings, type LoopSegment, type MediaBrief, type SaveMode } from "../api";
+  import { i18n, t } from "../i18n.svelte";
   import { done } from "../toast.svelte";
   import Icon from "../ui/Icon.svelte";
+  import ProButton from "../pro/ProButton.svelte";
+  import { openProject, projectFromEdit, projectsOf, proOn } from "../pro/pro.svelte";
   import { fade, pop, reduced, token } from "../ui/motion";
   import { dismiss } from "../ui/dismiss";
   import { onBack } from "../back.svelte";
@@ -26,6 +28,7 @@
     startMs = 0,
     onclose,
     onsaved,
+    onpro,
   }: {
     brief: MediaBrief;
     /** URL of the picture or video to show while editing. */
@@ -39,6 +42,8 @@
     onclose: () => void;
     /** Saved: `id` holds the result (a new item for a copy). */
     onsaved: (id: number, mode: SaveMode) => void;
+    /** The edit went on as a Pro project, which is open now. */
+    onpro?: () => void;
   } = $props();
 
   const isVideo = untrack(() => brief.kind === "video");
@@ -864,6 +869,37 @@
     }
   }
 
+  // ---- going on in the Pro editor
+  let sending = $state(false);
+  /** Projects this video was already sent to, while asking what to do. */
+  let earlier = $state<ProjectRow[] | null>(null);
+  async function sendToPro() {
+    if (sending || !blocks.length) return;
+    sending = true;
+    video?.pause();
+    const rows = await projectsOf(brief.id);
+    if (rows.length) {
+      earlier = rows;
+      sending = false;
+      return;
+    }
+    await sendNew();
+  }
+  async function sendNew() {
+    earlier = null;
+    sending = true;
+    const ok = await projectFromEdit(brief, $state.snapshot(blocks), spec());
+    sending = false;
+    if (ok) onpro?.();
+  }
+  async function goOn(uid: string) {
+    earlier = null;
+    sending = true;
+    const ok = await openProject(uid);
+    sending = false;
+    if (ok) onpro?.();
+  }
+
   function cancelSave() {
     if (task) api.cancelTask(task.id).catch(() => {});
   }
@@ -872,6 +908,7 @@
     onBack(() => {
       if (saving) return;
       if (confirming) confirming = false;
+      else if (earlier) earlier = null;
       else if (menu) menu = false;
       else if (loopMenu) loopMenu = false;
       else onclose();
@@ -897,6 +934,7 @@
     if (e.key === "Escape" && !saving) {
       e.stopPropagation();
       if (confirming) confirming = false;
+      else if (earlier) earlier = null;
       else if (menu) menu = false;
       else if (loopMenu) loopMenu = false;
       else onclose();
@@ -1123,6 +1161,9 @@
           {#if segments.length}
             <button class="icon sm" class:on={loopMenu} bind:this={loopBtn} onclick={() => (loopMenu = !loopMenu)} title={t("edit.fromLoop")} aria-label={t("edit.fromLoop")}><Icon name="loop" size={16} /></button>
           {/if}
+          {#if onpro && proOn()}
+            <span class="push"><ProButton onclick={sendToPro} busy={sending} /></span>
+          {/if}
         </div>
         {#if loopMenu}
           <div class="loops" transition:pop use:dismiss={{ onclose: () => (loopMenu = false), keep: () => [loopBtn] }}>
@@ -1176,6 +1217,26 @@
     <div class="error" role="alert" transition:pop>
       <span>{error}</span>
       <button class="icon" aria-label={t("common.close")} onclick={() => (error = null)}><Icon name="x" size={13} /></button>
+    </div>
+  {/if}
+  {#if earlier}
+    <div class="scrim" out:fade role="presentation" onclick={(e) => e.target === e.currentTarget && (earlier = null)}>
+      <div out:pop class="dialog confirm" role="dialog" aria-modal="true" aria-labelledby="edit-pro-title">
+        <header><h2 id="edit-pro-title">{t("pro.again.title")}</h2></header>
+        <div class="body">
+          <p class="text">{t("pro.again.body")}</p>
+          <div class="earlier">
+            {#each earlier as r (r.uid)}
+              <button onclick={() => goOn(r.uid)}><Icon name="film" size={15} /><span>{r.name}</span><small class="tabular">{new Date(r.modified_ms).toLocaleString(i18n.locale, { dateStyle: "short", timeStyle: "short" })}</small></button>
+            {/each}
+          </div>
+        </div>
+        <footer>
+          <span class="grow"></span>
+          <button class="btn ghost" onclick={() => (earlier = null)}>{t("common.cancel")}</button>
+          <button class="btn primary" onclick={sendNew}><Icon name="plus" size={14} />{t("pro.again.new")}</button>
+        </footer>
+      </div>
     </div>
   {/if}
   {#if confirming}
@@ -1740,6 +1801,45 @@
   .tools-row {
     gap: 6px;
     justify-content: flex-start;
+  }
+  .push {
+    margin-left: auto;
+  }
+  .tools-row {
+    flex-wrap: wrap;
+  }
+  .earlier {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 12px;
+    max-height: 220px;
+    overflow-y: auto;
+  }
+  .earlier button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 40px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+    color: var(--fg);
+    text-align: left;
+  }
+  .earlier button:hover {
+    background: var(--hover);
+  }
+  .earlier span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .earlier small {
+    color: var(--muted);
   }
   /* The playhead buttons stay on one line; on a narrow screen the result length has a line
      of its own under them, at the right (always, or the timeline would jump as it shortens). */

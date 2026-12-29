@@ -3,6 +3,8 @@
   import { api, initMediaUrls, onAppSettings, type BundleSummary, type WindowPayload } from "$lib/api";
   import { startAudio } from "$lib/audio.svelte";
   import Library from "$lib/Library.svelte";
+  import ProHost from "$lib/pro/ProHost.svelte";
+  import { closeProject } from "$lib/pro/pro.svelte";
   import { windowLabel } from "$lib/platform";
   import { loadPrefs, prefs } from "$lib/prefs.svelte";
   import StartScreen from "$lib/StartScreen.svelte";
@@ -54,11 +56,15 @@
         {bundle}
         secondary={!main}
         initial={payload?.kind === "library" ? payload : null}
-        onclose={() => (bundle = null)}
+        onclose={() => {
+          closeProject(true);
+          bundle = null;
+        }}
         onbundle={(b) => (bundle = b)}
       />
     {/key}
   {:else if main}
     <StartScreen onopened={(b) => (bundle = b)} />
   {/if}
+  <ProHost />
 {/if}

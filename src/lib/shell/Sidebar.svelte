@@ -40,6 +40,8 @@
     onsavecurrent,
     onpeople,
     ondedup,
+    onprojects,
+    onfiles,
     onsettings,
     onclose,
     onsave,
@@ -87,6 +89,10 @@
     onpeople?: () => void;
     /** Opens the duplicate finder. */
     ondedup?: () => void;
+    /** Opens the video projects (Pro editor turned on). */
+    onprojects?: () => void;
+    /** Opens the file browser (Pro editor turned on). */
+    onfiles?: () => void;
     onsettings: () => void;
     onclose: () => void;
     onsave: () => void;
@@ -208,6 +214,12 @@
       {/if}
       {#if ondedup}
         <button class="item" onclick={ondedup}><Icon name="layers" size={15} /><span class="label">{t("side.dedup")}</span></button>
+      {/if}
+      {#if onprojects}
+        <button class="item" onclick={onprojects}><Icon name="projects" size={15} /><span class="label">{t("side.projects")}</span></button>
+      {/if}
+      {#if onfiles}
+        <button class="item" onclick={onfiles}><Icon name="hardDrive" size={15} /><span class="label">{t("side.files")}</span></button>
       {/if}
     </div>
 

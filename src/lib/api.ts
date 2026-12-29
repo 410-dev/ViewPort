@@ -1,4 +1,5 @@
 import { fileVersion } from "./edit/versions.svelte";
+import type { Asset, Project } from "./pro/model";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
@@ -197,6 +198,25 @@ export interface HeifStatus {
   load_errors: string[];
 }
 
+/** A video project in the list (`projects.rs`). */
+export interface ProjectRow {
+  uid: string;
+  name: string;
+  created_ms: number;
+  modified_ms: number;
+  duration_ms: number;
+  width: number;
+  height: number;
+  clips: number;
+  /** Item whose thumbnail stands for the project. */
+  thumb: number | null;
+  /** The item it was started from. */
+  origin: number | null;
+  missing: number;
+  /** Set when the project cannot be opened (made by a newer version, damaged). */
+  error: string | null;
+}
+
 /** The end of the app's log file (`applog.rs`). */
 export interface LogInfo {
   path: string;
@@ -373,6 +393,29 @@ export interface UiSettings {
 }
 
 export interface AppSettings {
+  /** The Pro editor (`ProSettings`). */
+  pro: {
+    enabled: boolean;
+    show_audio: boolean;
+    audio_extensions: string[];
+    ripple: boolean;
+    snap: boolean;
+    snap_px: number;
+    hold_zoom: boolean;
+    hold_zoom_secs: number;
+    image_secs: number;
+    width: number;
+    height: number;
+    fps: number;
+    autosave_ms: number;
+    undo_steps: number;
+    track_px: number;
+    track_px_full: number;
+    clip_hold_ms: number;
+    lookahead_ms: number;
+    drift_ms: number;
+    bitrate_mbps: number;
+  };
   hardware: {
     gpu: boolean;
     gpu_rasterization: boolean;
@@ -808,6 +851,21 @@ export const api = {
   cancelTask: (id: number) => invoke<boolean>("cancel_task", { id }),
   exportMedia: (ids: number[], dest: string) => invoke<void>("export_media", { ids, dest }),
   /** Copies a folder (with its subfolders) into a new folder of the same name in `dest`. */
+  projectList: () => invoke<ProjectRow[]>("project_list"),
+  /** `missing`: assets whose files are gone. */
+  projectLoad: (uid: string) => invoke<{ project: Project; missing: number[] }>("project_load", { uid }),
+  /** Saves a project (a new one with an empty uid); returns its uid. */
+  projectSave: (project: Project) => invoke<string>("project_save", { project }),
+  projectDelete: (uid: string) => invoke<void>("project_delete", { uid }),
+  /** A library item as a project's asset (its `id` is up to the project). */
+  projectAsset: (id: number) => invoke<{ asset: Asset; frame_rate: number | null }>("project_asset", { id }),
+  /** Copies a project with its files into a new folder in `dest`. */
+  projectExport: (uid: string, dest: string) => invoke<{ path: string; missing: string[] }>("project_export", { uid, dest }),
+  projectImport: (path: string, sourceId: number, folder: string) =>
+    invoke<{ uid: string; copied: number; linked: number; missing: string[] }>("project_import", { path, sourceId, folder }),
+  /** Renders into a folder of a source; returns the new item. */
+  projectRender: (project: Project, sourceId: number, folder: string, name: string) =>
+    invoke<number>("project_render", { project, sourceId, folder, name }),
   exportFolder: (sourceId: number, folder: string, dest: string) => invoke<void>("export_folder", { sourceId, folder, dest }),
   /** Deletes the files of `ids` from their sources and forgets the items. */
   renameMedia: (id: number, name: string) => invoke<void>("rename_media", { id, name }),

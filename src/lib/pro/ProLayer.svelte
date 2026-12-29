@@ -1,0 +1,181 @@
+<script lang="ts">
+  import { onDestroy } from "svelte";
+  import { mediaUrl } from "../api";
+  import { audible, audio } from "../audio.svelte";
+  import { prefs } from "../prefs.svelte";
+  import type { ProEditor } from "./editor.svelte";
+  import { boxOf } from "./layout";
+  import { endOf, type Asset, type Clip, type Track } from "./model";
+
+  /** One clip in the preview: its picture where it belongs, its sound, both on the project's clock. */
+  let { ed, clip, asset, track, k, z }: { ed: ProEditor; clip: Clip; asset: Asset; track: Track; k: number; z: number } = $props();
+
+  let el = $state<HTMLMediaElement | null>(null);
+  let natW = $state(0);
+  let natH = $state(0);
+  const w = $derived(asset.width || natW);
+  const h = $derived(asset.height || natH);
+  const box = $derived(w && h && asset.kind !== "audio" ? boxOf(clip, w, h, ed.project.output) : null);
+
+  /** At the very end the last frame stays, like in a player. */
+  const at = $derived(Math.min(ed.pos, Math.max(0, ed.total - ed.frameMs / 2)));
+  const active = $derived(at >= clip.start_ms && at < endOf(clip));
+  const shown = $derived(active && !track.hidden && box !== null);
+
+  $effect(() => {
+    if (!el) return;
+    el.volume = Math.max(0, Math.min(1, audio.volume * track.volume * clip.volume));
+    // Muted here and in the project alike: a hidden track still sounds.
+    el.muted = !asset.has_audio || track.muted || clip.muted || !audible(true);
+  });
+  $effect(() => {
+    if (el) el.playbackRate = Math.min(16, Math.max(0.0625, clip.speed));
+  });
+
+  // Seeks are chained: a new one starts when the last has shown its frame, so scrubbing
+  // shows frames as fast as the device decodes them.
+  let seeking = false;
+  let seekAt = 0;
+  let want: number | null = null;
+  function seekTo(ms: number) {
+    if (!el) return;
+    if (seeking && performance.now() - seekAt < 4000) {
+      want = ms;
+      return;
+    }
+    want = null;
+    if (Math.abs(el.currentTime * 1000 - ms) < 1) return;
+    seeking = true;
+    seekAt = performance.now();
+    el.currentTime = ms / 1000;
+  }
+  function onSeeked() {
+    seeking = false;
+    if (want !== null) seekTo(want);
+    ready();
+  }
+  /** The clock waits for a layer that should be playing but has nothing to show. */
+  function ready() {
+    if (active && ed.playing && el && (seeking || el.readyState < 3) && !el.error) ed.stalled.add(clip.id);
+    else ed.stalled.delete(clip.id);
+  }
+
+  $effect(() => {
+    if (!el) return;
+    const drift = prefs.app?.pro.drift_ms ?? 120;
+    if (!active) {
+      // Not its turn yet: wait on the first frame.
+      if (!el.paused) el.pause();
+      seekTo(clip.in_ms + 1);
+    } else {
+      const src = Math.min(clip.out_ms - 1, clip.in_ms + (at - clip.start_ms) * clip.speed);
+      if (ed.playing) {
+        if (!seeking && Math.abs(el.currentTime * 1000 - src) > drift * Math.max(1, clip.speed)) seekTo(src);
+        if (el.paused) el.play().catch(() => {});
+      } else {
+        if (!el.paused) el.pause();
+        // The middle of the frame: its very start may show the one before.
+        seekTo(Math.min(clip.out_ms - 1, src + 4));
+      }
+    }
+    ready();
+  });
+  onDestroy(() => ed.stalled.delete(clip.id));
+
+  const ref = $derived(asset.media_id);
+  /** Pictures are previewed as copies no larger than this. */
+  const PREVIEW_PX = 2048;
+</script>
+
+{#if ref !== null}
+  {#if asset.kind === "audio"}
+    <audio bind:this={el} src={mediaUrl(ref)} preload="auto" onseeked={onSeeked} oncanplay={ready} onwaiting={ready} onerror={ready}></audio>
+  {:else}
+    <div
+      class="layer"
+      class:shown
+      style:z-index={z}
+      style:width="{(box?.w ?? 0) * k}px"
+      style:height="{(box?.h ?? 0) * k}px"
+      style:left="{(box?.cx ?? 0) * k}px"
+      style:top="{(box?.cy ?? 0) * k}px"
+      style:opacity={clip.opacity}
+      style:transform="translate(-50%, -50%) rotate({clip.rotate_deg}deg)"
+    >
+      {#if asset.kind === "video"}
+        <!-- svelte-ignore a11y_media_has_caption -->
+        <video
+          bind:this={el}
+          src={mediaUrl(ref)}
+          playsinline
+          preload="auto"
+          style:width="{(box?.iw ?? 0) * k}px"
+          style:height="{(box?.ih ?? 0) * k}px"
+          style:left="{(box?.ix ?? 0) * k}px"
+          style:top="{(box?.iy ?? 0) * k}px"
+          style:transform="translate(-50%, -50%) rotate({clip.turn_deg}deg)"
+          onloadedmetadata={(e) => ((natW = e.currentTarget.videoWidth), (natH = e.currentTarget.videoHeight))}
+          onseeked={onSeeked}
+          oncanplay={ready}
+          onwaiting={ready}
+          onerror={ready}
+        ></video>
+      {:else}
+        <img
+          src={mediaUrl(ref, PREVIEW_PX)}
+          alt=""
+          draggable="false"
+          style:width="{(box?.iw ?? 0) * k}px"
+          style:height="{(box?.ih ?? 0) * k}px"
+          style:left="{(box?.ix ?? 0) * k}px"
+          style:top="{(box?.iy ?? 0) * k}px"
+          style:transform="translate(-50%, -50%) rotate({clip.turn_deg}deg)"
+          onload={(e) => {
+            const img = e.currentTarget as HTMLImageElement;
+            natW = img.naturalWidth;
+            natH = img.naturalHeight;
+          }}
+        />
+      {/if}
+    </div>
+  {/if}
+{:else if asset.kind !== "audio" && shown && box}
+  <div
+    class="layer shown gone"
+    style:z-index={z}
+    style:width="{box.w * k}px"
+    style:height="{box.h * k}px"
+    style:left="{box.cx * k}px"
+    style:top="{box.cy * k}px"
+    style:transform="translate(-50%, -50%) rotate({clip.rotate_deg}deg)"
+  >
+    <span>{asset.name}</span>
+  </div>
+{/if}
+
+<style>
+  .layer {
+    position: absolute;
+    overflow: hidden;
+    /* Kept laid out: a video that is not drawn at all may not decode. */
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .layer.shown {
+    visibility: visible;
+  }
+  .layer video,
+  .layer img {
+    position: absolute;
+    max-width: none;
+    object-fit: fill;
+  }
+  .gone {
+    display: grid;
+    place-items: center;
+    background: repeating-linear-gradient(45deg, #2a1c20 0 12px, #1d1518 12px 24px);
+    color: var(--danger);
+    font-size: 11px;
+    text-align: center;
+  }
+</style>
