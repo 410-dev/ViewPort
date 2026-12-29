@@ -36,6 +36,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Crop
+import androidx.media3.effect.DefaultVideoFrameProcessor
 import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.transformer.Composition
@@ -689,6 +690,13 @@ class ViewPortPlugin(private val activity: Activity) : Plugin(activity) {
   @androidx.annotation.OptIn(UnstableApi::class)
   private fun export(invoke: Invoke, composition: Composition, output: String, bitrate: Long, over: () -> Unit) {
     val builder = Transformer.Builder(activity)
+      // Colors stay as they are: converting pictures (sRGB) to video gamma darkened them
+      // against how the preview, and the video beside them, look.
+      .setVideoFrameProcessorFactory(
+        DefaultVideoFrameProcessor.Factory.Builder()
+          .setSdrWorkingColorSpace(DefaultVideoFrameProcessor.WORKING_COLOR_SPACE_ORIGINAL)
+          .build()
+      )
       .setVideoMimeType(MimeTypes.VIDEO_H264)
       .setAudioMimeType(MimeTypes.AUDIO_AAC)
       .addListener(object : Transformer.Listener {
