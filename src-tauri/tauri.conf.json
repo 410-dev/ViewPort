@@ -46,6 +46,18 @@
     "shortDescription": "ViewPort media manager",
     "longDescription": "Image and video library with advanced search, tagging, caching, slideshow and encrypted project bundles.",
     "license": "MIT",
+    "linux": {
+      "deb": {
+        "recommends": [
+          "gstreamer1.0-plugins-good",
+          "gstreamer1.0-plugins-bad",
+          "gstreamer1.0-libav"
+        ]
+      },
+      "appimage": {
+        "bundleMediaFramework": true
+      }
+    },
     "windows": {
       "wix": {
         "language": [

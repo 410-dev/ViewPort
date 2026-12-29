@@ -138,7 +138,12 @@
   const ty = $derived(field?.ty.type ?? null);
   const effectiveOp = $derived(op ?? (ty ? defaultOp(ty) : null));
   const isSort = $derived(op === SORT_ASC || op === SORT_DESC);
-  const arity = $derived<[number, number]>(effectiveOp && !isSort ? opArity(effectiveOp, MULTI_MAX) : [0, 0]);
+  /** How many values an operator takes here. Of yes and no only one makes sense. */
+  function limits(o: string): [number, number] {
+    const [min, max] = opArity(o, MULTI_MAX);
+    return ty === "toggle" ? [Math.min(min, 1), Math.min(max, 1)] : [min, max];
+  }
+  const arity = $derived<[number, number]>(effectiveOp && !isSort ? limits(effectiveOp) : [0, 0]);
   const filled = $derived(params.filter((p) => p.trim() !== "").length);
   const required = $derived(Math.max(0, arity[0] - filled));
   const optional = $derived(Math.max(0, arity[1] - Math.max(filled, arity[0])));
@@ -185,7 +190,7 @@
 
   function pickOp(o: string) {
     op = op === o ? null : o;
-    const [, max] = op && op !== SORT_ASC && op !== SORT_DESC ? opArity(op, MULTI_MAX) : [0, 0];
+    const [, max] = op && op !== SORT_ASC && op !== SORT_DESC ? limits(op) : [0, 0];
     params = params.slice(0, max);
     live();
   }
@@ -193,6 +198,13 @@
   function setParam(i: number, v: string) {
     params[i] = v;
     live();
+  }
+
+  /** Yes or no: that is all there is to choose, so phones go right on to connecting it. */
+  function pickToggle(v: string) {
+    params = [v];
+    live();
+    if (mobile) go(STEPS.length - 1);
   }
 
   function removeParam(i: number) {
@@ -526,13 +538,13 @@
                   {#if ty === "kind"}
                     <div class="seg sm">
                       {#each vocab?.kinds ?? [] as k (k)}
-                        <button class:on={params[i] === k} onclick={() => setParam(i, params[i] === k ? "" : k)}>{k}</button>
+                        <button class:on={params[i] === k} disabled={params[i] !== k && params.includes(k)} onclick={() => setParam(i, params[i] === k ? "" : k)}>{k}</button>
                       {/each}
                     </div>
                   {:else if ty === "toggle"}
                     <div class="seg sm">
                       {#each [vocab?.yes ?? "yes", vocab?.no ?? "no"] as k (k)}
-                        <button class:on={params[i] === k} onclick={() => setParam(i, params[i] === k ? "" : k)}>{k}</button>
+                        <button class:on={params[i] === k} onclick={() => pickToggle(k)}>{k}</button>
                       {/each}
                     </div>
                   {:else if ty === "date"}
@@ -852,6 +864,10 @@
   }
   .param .seg {
     flex: 1;
+  }
+  .param .seg button:disabled {
+    opacity: 0.35;
+    cursor: default;
   }
   .param .seg button {
     flex: 1;
