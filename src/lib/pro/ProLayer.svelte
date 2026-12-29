@@ -28,9 +28,10 @@
     // Muted here and in the project alike: a hidden track still sounds.
     el.muted = !asset.has_audio || track.muted || clip.muted || !audible(true);
   });
-  $effect(() => {
-    if (el) el.playbackRate = Math.min(16, Math.max(0.0625, clip.speed));
-  });
+  function setRate(r: number) {
+    const v = Math.min(16, Math.max(0.0625, r));
+    if (el && Math.abs(el.playbackRate - v) > 0.004) el.playbackRate = v;
+  }
 
   // Seeks are chained: a new one starts when the last has shown its frame, so scrubbing
   // shows frames as fast as the device decodes them.
@@ -70,8 +71,16 @@
     } else {
       const src = Math.min(clip.out_ms - 1, clip.in_ms + (at - clip.start_ms) * clip.speed);
       if (ed.playing) {
-        if (!seeking && Math.abs(el.currentTime * 1000 - src) > drift * Math.max(1, clip.speed)) seekTo(src);
-        if (el.paused) el.play().catch(() => {});
+        if (!seeking) {
+          // How far ahead of the clock it is, in the project's time. A little is made up by
+          // playing slower or faster; a seek stops every layer until it is done.
+          const off = (el.currentTime * 1000 - src) / clip.speed;
+          if (Math.abs(off) > drift * 4) seekTo(src);
+          else setRate(clip.speed * (Math.abs(off) > drift / 4 ? 1 - Math.max(-0.2, Math.min(0.2, off / 600)) : 1));
+        }
+        if (ed.holding) {
+          if (!el.paused) el.pause();
+        } else if (el.paused) el.play().catch(() => {});
       } else {
         if (!el.paused) el.pause();
         // The middle of the frame: its very start may show the one before.

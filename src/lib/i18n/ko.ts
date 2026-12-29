@@ -1396,7 +1396,7 @@ const ko = {
   "set.pro.lookahead": "미리 불러오는 시간",
   "set.pro.lookahead.help": "미리보기에서 다음 클립을 이만큼 먼저 준비합니다. 휴대폰에서 끊기면 줄여 보세요.",
   "set.pro.drift": "재생 어긋남 허용",
-  "set.pro.drift.help": "미리보기 영상이 이보다 어긋나면 다시 맞춥니다. 작을수록 정확하지만 끊길 수 있습니다.",
+  "set.pro.drift.help": "미리보기 영상이 시계와 이만큼 어긋나지 않게 속도를 조금씩 조절합니다. 네 배 넘게 벌어지면 그 자리로 건너뜁니다.",
   "task.dedup_scan": "중복 검사",
   "task.dedup_apply": "중복 정리",
   "dup.title": "중복 파일 찾기",

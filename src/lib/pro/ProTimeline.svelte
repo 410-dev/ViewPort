@@ -537,7 +537,7 @@
                 out:fade={{ duration: 120 }}
               >
                 {#if a.kind !== "audio" && a.media_id !== null}
-                  <span class="film" style:background-image="url('{thumbUrl(a.media_id)}')"></span>
+                  <span class="film" style:--pic="url('{thumbUrl(a.media_id)}')"></span>
                 {/if}
                 <!-- The name stays in view while the start of the clip is off screen. -->
                 <span class="label" style:left="{Math.max(0, (-at.left / 100) * laneW)}px"
@@ -769,11 +769,9 @@
   .lane.audio {
     background: rgb(62 207 142 / 0.04);
   }
-  .lane.off .clip {
-    opacity: 0.35;
-  }
   .clip {
     --tone: var(--accent);
+    --veil: color-mix(in srgb, color-mix(in srgb, var(--tone) 34%, var(--surface)) 52%, transparent);
     position: absolute;
     top: 3px;
     bottom: 3px;
@@ -793,6 +791,10 @@
   .clip.gone {
     --tone: var(--danger);
   }
+  .lane.off .clip {
+    --tone: var(--faint);
+    --veil: color-mix(in srgb, var(--surface) 80%, transparent);
+  }
   .clip.on {
     z-index: 1;
     box-shadow:
@@ -809,10 +811,11 @@
   .film {
     position: absolute;
     inset: 1px;
-    background-repeat: repeat-x;
-    background-size: auto 100%;
-    opacity: 0.45;
-    border-radius: 6px;
+    /* The color lies over an opaque picture. A translucent picture with round corners made
+       Android's WebView leave out other parts of the same layer (the ruler, icons). */
+    background-image: linear-gradient(var(--veil), var(--veil)), var(--pic);
+    background-repeat: repeat, repeat-x;
+    background-size: auto, auto 100%;
     pointer-events: none;
   }
   .label {

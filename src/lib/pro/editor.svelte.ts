@@ -179,6 +179,8 @@ export class ProEditor {
   // ---- playing: one clock, which the layers follow
   /** Layers that have no picture yet for where the clock is; it waits for them. */
   stalled = new Set<number>();
+  /** The clock stands still for a layer: the others wait with it instead of running ahead. */
+  holding = $state(false);
   #raf = 0;
 
   play() {
@@ -193,7 +195,8 @@ export class ProEditor {
       const dt = Math.min(100, now - last);
       last = now;
       // A file that never comes must not hold the rest for good.
-      if (this.stalled.size && waited < 3000) {
+      this.holding = this.stalled.size > 0 && waited < 3000;
+      if (this.holding) {
         waited += dt;
         return;
       }
@@ -208,6 +211,7 @@ export class ProEditor {
   }
   pause() {
     this.playing = false;
+    this.holding = false;
     cancelAnimationFrame(this.#raf);
   }
   toggle() {

@@ -1397,7 +1397,7 @@ const en: Record<Key, string> = {
   "set.pro.lookahead": "Load ahead",
   "set.pro.lookahead.help": "The preview gets the next clip ready this early. Lower it if a phone stutters.",
   "set.pro.drift": "Allowed drift",
-  "set.pro.drift.help": "A preview video further off than this is put right. Smaller is exact but may stutter.",
+  "set.pro.drift.help": "Preview videos are sped up or slowed down a little to stay this close to the clock. Four times as far off, they jump.",
   "task.dedup_scan": "Finding duplicates",
   "task.dedup_apply": "Cleaning up duplicates",
   "dup.title": "Find duplicate files",
