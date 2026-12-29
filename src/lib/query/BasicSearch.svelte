@@ -2,6 +2,7 @@
   import Select from "../ui/Select.svelte";
   import { api, type FieldInfo, type Vocabulary } from "../api";
   import { i18n, t } from "../i18n.svelte";
+  import { prefs } from "../prefs.svelte";
   import { quoteParam } from "../query";
 
   /** Form search. Produces query text for the same engine as the advanced editor. */
@@ -112,7 +113,7 @@
   {#if ratingField && ratingField.ty.type === "ranged_int"}
     <label>
       <span>{t("basic.minRating")}</span>
-      <input class="input" type="number" min={ratingField.ty.min} max={ratingField.ty.max} bind:value={minRating} />
+      <input class="input" type="number" min={ratingField.ty.min} max={ratingField.ty.max} step={prefs.app?.experimental.half_ratings ? 0.5 : 1} bind:value={minRating} />
     </label>
   {/if}
   <label class="wide">

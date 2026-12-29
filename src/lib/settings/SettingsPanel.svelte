@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { fade, pop } from "../ui/motion";
+  import { expand, fade, pop, slide } from "../ui/motion";
+  import { MediaQuery } from "svelte/reactivity";
   import Select from "../ui/Select.svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { onBack } from "../back.svelte";
@@ -22,7 +23,7 @@
   import { applyPrefs, prefs } from "../prefs.svelte";
   import Icon from "../ui/Icon.svelte";
   import { COLUMNS } from "../views/columns";
-  import { DESKTOP_ONLY, ONLY_WITH, SECTIONS as ALL_SECTIONS, type Field } from "./schema";
+  import { DESKTOP_ONLY, MOBILE_ONLY, ONLY_WITH, SECTIONS as ALL_SECTIONS, TUNES, type Field, type Section } from "./schema";
   import { isMobile } from "../platform";
   import { broadcast } from "../sync";
 
@@ -64,61 +65,68 @@
     return f.options.map((o) => ({ value: o.value, label: typeof o.label === "string" ? t(o.label as Key) : o.label.raw }));
   }
 
-  // Mobile leaves out what only applies to desktop.
-  const DEVICE_SECTIONS = isMobile
-    ? ALL_SECTIONS.map((s) => ({
+  /** Sections with only the fields `keep` accepts, without what that leaves empty. */
+  const only = (list: Section[], keep: (f: Field, s: Section, title: string) => boolean) =>
+    list
+      .map((s) => ({
         ...s,
         groups: s.groups
-          .map((g) => ({
-            ...g,
-            fields: g.fields.filter((f) => !("path" in f && DESKTOP_ONLY.has(f.path)) && !(f.kind === "custom" && f.id === "heif")),
-          }))
+          .map((g) => ({ ...g, fields: g.fields.filter((f) => keep(f, s, g.title ? t(g.title) : "")) }))
           .filter((g) => g.fields.length),
-      })).filter((s) => s.groups.length)
-    : ALL_SECTIONS;
+      }))
+      .filter((s) => s.groups.length);
+
+  // Each kind of device leaves out what only applies to the other.
+  const DEVICE_SECTIONS = only(ALL_SECTIONS, (f) => {
+    if (!("path" in f)) return !(isMobile && f.id === "heif");
+    return isMobile ? !DESKTOP_ONLY.has(f.path) : !MOBILE_ONLY.has(f.path) && !MOBILE_ONLY.has(TUNES[f.path]);
+  });
 
   // Some only show while what they set up is turned on.
-  const SECTIONS = $derived(DEVICE_SECTIONS.filter((s) => ONLY_WITH[s.id]?.(appDraft) ?? true));
+  const SECTIONS = $derived(
+    only(
+      DEVICE_SECTIONS.filter((s) => ONLY_WITH[s.id]?.(appDraft) ?? true),
+      (f) => !("path" in f) || !TUNES[f.path] || !!get(appDraft, TUNES[f.path]),
+    ),
+  );
 
   const ACCENTS = ["#6b7cff", "#4f8cff", "#2bb4a0", "#3ecf8e", "#e0a43a", "#f06a6d", "#d36bd8", "#9aa0ad"];
 
-  // ---- navigation and scroll spy
-  let scroller: HTMLDivElement;
+  // ---- navigation: one section at a time. Wide windows list the sections in a sidebar;
+  // narrow ones show the list by itself, and choosing a section goes into its page.
+  const narrow = new MediaQuery("max-width: 760px");
+  const paged = $derived(narrow.current);
   let active = $state(DEVICE_SECTIONS[0].id);
+  /** Narrow windows: a section's page is open over the list. */
+  let entered = $state(false);
   let filter = $state("");
+  const needle = $derived(filter.trim().toLowerCase());
   const visibleSections = $derived(
-    filter.trim()
-      ? SECTIONS.map((s) => ({
-          ...s,
-          groups: s.groups
-            .map((g) => ({
-              ...g,
-              fields: g.fields.filter((f) => {
-                const label = "label" in f && f.label ? t(f.label) : "";
-                return (t(s.title) + " " + label).toLowerCase().includes(filter.trim().toLowerCase());
-              }),
-            }))
-            .filter((g) => g.fields.length),
-        })).filter((s) => s.groups.length)
+    needle
+      ? only(SECTIONS, (f, s, group) => `${t(s.title)} ${group} ${"label" in f && f.label ? t(f.label) : ""}`.toLowerCase().includes(needle))
       : SECTIONS,
   );
+  const current = $derived(visibleSections.find((s) => s.id === active) ?? visibleSections[0]);
+  const inPage = $derived(paged && entered && !!current);
+  /** While searching: what was found in a section, under its name in the list. */
+  const found = (s: Section) =>
+    s.groups
+      .flatMap((g) => g.fields.map((f) => ("label" in f && f.label ? t(f.label) : "")))
+      .filter((l) => l.toLowerCase().includes(needle))
+      .join(" · ");
 
   function go(id: string) {
-    const el = scroller.querySelector<HTMLElement>(`[data-section="${id}"]`);
-    if (!el) return;
     active = id;
-    scroller.scrollTo({ top: el.offsetTop - 8, behavior: appDraft.ui.reduce_motion ? "auto" : "smooth" });
+    entered = true;
   }
 
-  function onScroll() {
-    const top = scroller.scrollTop + 40;
-    let current = visibleSections[0]?.id;
-    for (const el of scroller.querySelectorAll<HTMLElement>("[data-section]")) {
-      if (el.offsetTop <= top) current = el.dataset.section!;
-    }
-    // At the very bottom, the last section is the active one.
-    if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) current = visibleSections.at(-1)?.id ?? current;
-    if (current) active = current;
+  /** The list comes back where it was left. */
+  let listTop = 0;
+  function keepPlace(el: HTMLElement) {
+    el.scrollTop = listTop;
+    const save = () => (listTop = el.scrollTop);
+    el.addEventListener("scroll", save, { passive: true });
+    return { destroy: () => el.removeEventListener("scroll", save) };
   }
 
   // ---- status blocks
@@ -268,327 +276,367 @@
     applyPrefs(prefs.app!);
     onclose();
   }
-  $effect(() => onBack(cancel));
+  /** Back: from a page to the list, and from the list out (asking first, since changes are
+   *  easily left behind in pages out of sight). */
+  async function back() {
+    if (inPage) {
+      entered = false;
+      return;
+    }
+    if (paged && dirty && !(await ask(t("set.discard"), { kind: "warning" }))) return;
+    cancel();
+  }
+  $effect(() => onBack(back));
   function reset() {
     draft = structuredClone($state.snapshot(settings)) as Settings;
     appDraft = structuredClone($state.snapshot(prefs.app!)) as AppSettings;
   }
 </script>
 
-<svelte:window onkeydown={(e) => e.key === "Escape" && cancel()} />
+<svelte:window onkeydown={(e) => e.key === "Escape" && (paged ? back() : cancel())} />
 
-<div out:fade class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && cancel()}>
-  <div out:pop class="dialog settings" role="dialog" aria-modal="true" aria-label={t("set.title")}>
-    <aside class="nav">
-      <div class="nav-head">
-        <h2>{t("set.title")}</h2>
-        <div class="input find">
-          <Icon name="search" size={14} />
-          <input placeholder={t("set.search")} bind:value={filter} />
+{#snippet item(s: Section)}
+  <button class="nav-item" class:on={!paged && current?.id === s.id} aria-current={!paged && current?.id === s.id ? "page" : undefined} onclick={() => go(s.id)}>
+    <Icon name={s.icon} size={paged ? 18 : 15} />
+    <span class="nav-text"
+      ><span>{t(s.title)}</span>{#if needle && found(s)}<small>{found(s)}</small>{/if}</span
+    >
+    {#if paged}<Icon name="chevronRight" size={16} />{/if}
+  </button>
+{/snippet}
+
+{#snippet search()}
+  <div class="input find">
+    <Icon name="search" size={14} />
+    <input placeholder={t("set.search")} bind:value={filter} />
+    {#if filter}<button class="icon-btn sm" aria-label={t("common.close")} onclick={() => (filter = "")}><Icon name="x" size={12} /></button>{/if}
+  </div>
+{/snippet}
+
+<div out:fade class="scrim" class:full={isMobile || paged} role="presentation" onclick={(e) => e.target === e.currentTarget && cancel()}>
+  <div out:pop class="dialog settings" class:full={isMobile || paged} class:paged role="dialog" aria-modal="true" aria-label={t("set.title")}>
+    {#if paged}
+      <header class="top">
+        <button class="icon-btn" onclick={back} aria-label={inPage ? t("set.back") : t("common.close")}><Icon name="chevronLeft" size={20} /></button>
+        <h2>{inPage && current ? t(current.title) : t("set.title")}</h2>
+      </header>
+    {/if}
+    {#if !inPage}
+      <aside class="nav" transition:slide={{ x: paged ? -40 : 0 }}>
+        <div class="nav-head">
+          {#if !paged}<h2>{t("set.title")}</h2>{/if}
+          {@render search()}
         </div>
-      </div>
-      <div class="nav-list">
-        {#each visibleSections as s (s.id)}
-          <button class="nav-item" class:on={active === s.id} onclick={() => go(s.id)}>
-            <Icon name={s.icon} size={15} /><span>{t(s.title)}</span>
-          </button>
-        {/each}
-      </div>
-    </aside>
+        <nav class="nav-list" use:keepPlace>
+          {#each visibleSections as s (s.id)}
+            {@render item(s)}
+          {:else}
+            <p class="none">{t("set.noMatch")}</p>
+          {/each}
+        </nav>
+      </aside>
+    {/if}
 
-    <div class="main">
-      <div class="scroll" bind:this={scroller} onscroll={onScroll}>
-        {#each visibleSections as s (s.id)}
-          <section data-section={s.id}>
-            <h3 class="stitle">{t(s.title)}</h3>
-            {#each s.groups as g, gi (gi)}
-              <div class="group">
-                {#if g.title}<div class="gtitle">{t(g.title)}</div>{/if}
-                {#if g.note}<p class="gnote">{t(g.note)}</p>{/if}
-                <div class="card">
-                  {#each g.fields as f, fi (fi)}
-                    {#if f.kind === "custom"}
-                      <div class="custom">
-                        {#if f.id === "cache"}
-                          {#if stats}
-                            {@const cap = Math.max(1, stats.capacity_bytes)}
-                            <div class="meter">
-                              <div class="mbar">
-                                <i class="alloc" style:width="{(stats.allocated_bytes / cap) * 100}%"></i>
-                                <i class="used" style:width="{(stats.used_bytes / cap) * 100}%"></i>
-                              </div>
-                              <div class="kv">
-                                <span><em>{t("cache.capacity")}</em>{fmtBytes(stats.capacity_bytes)}</span>
-                                <span><em>{t("cache.reserved")}</em>{fmtBytes(stats.allocated_bytes)}</span>
-                                <span><em>{t("cache.used")}</em>{fmtBytes(stats.used_bytes)} · {stats.items}</span>
-                                <span
-                                  ><em>{t("cache.hitRate")}</em>{stats.hits + stats.misses === 0
-                                    ? "–"
-                                    : `${Math.round((stats.hits / (stats.hits + stats.misses)) * 100)}%`}</span
-                                >
-                              </div>
-                            </div>
-                          {/if}
-                          <div class="status">
-                            <span class="grow">{cacheNote || t("cache.applyNote")}</span>
-                            <button class="btn sm" disabled={cacheBusy} onclick={clearCache}>{t("cache.clear")}</button>
-                            <button class="btn sm primary" disabled={cacheBusy} onclick={resizeCache}>{t("cache.resize")}</button>
-                          </div>
-                        {:else if f.id === "scheduler"}
-                          {@const mode = appDraft.hardware.scheduler}
-                          {@const path = `hardware.viewer_share_${mode}`}
-                          {@const pct = Math.round((get(appDraft, path) ?? 0.5) * 100)}
-                          <div class="share">
-                            <p class="share-help">{t(SHARE_HELP[mode])}</p>
-                            <div class="share-row">
-                              <span class="share-lbl">{t("set.viewerShare")}</span>
-                              <input
-                                class="share-range"
-                                type="range"
-                                min="5"
-                                max="95"
-                                step="5"
-                                value={pct}
-                                aria-label={t("set.viewerShare")}
-                                oninput={(e) => set(appDraft, path, +e.currentTarget.value / 100)}
-                              />
-                              <span class="num">
-                                <input
-                                  class="input"
-                                  type="number"
-                                  min="5"
-                                  max="95"
-                                  step="1"
-                                  value={pct}
-                                  onchange={(e) => set(appDraft, path, Math.min(95, Math.max(5, Math.round(+e.currentTarget.value))) / 100)}
-                                />
-                                <span class="unit">%</span>
-                              </span>
-                            </div>
-                            <div class="share-bar">
-                              <i style:width="{pct}%"><span>{t("set.share.viewer")} {pct}</span></i>
-                              <b><span>{t("set.share.rest")} {100 - pct}</span></b>
-                            </div>
-                          </div>
-                        {:else if f.id === "ffmpeg"}
-                          {#if ffmpeg?.available}
-                            <div class="status ok"><Icon name="check" size={14} /><span>FFmpeg · {ffmpeg.version ?? ffmpeg.path}</span></div>
-                            {#if incompatible.length > 0 && draft.playback.suggest_conversion}
-                              <div class="status">
-                                <span class="grow">{t("ffmpeg.incompatible", { n: incompatible.length })}</span>
-                                <button
-                                  class="btn sm primary"
-                                  disabled={convertStarted}
-                                  onclick={() => {
-                                    convertStarted = true;
-                                    api.convertMedia(incompatible);
-                                  }}>{convertStarted ? t("ffmpeg.converting") : t("ffmpeg.convertAll")}</button
-                                >
-                              </div>
-                            {/if}
-                          {:else if ffmpeg?.os_media}
-                            <div class="status ok"><Icon name="check" size={14} /><span>{t("ffmpeg.osMedia")}</span></div>
-                          {:else if ffmpeg}
-                            <div class="status warn"><Icon name="alert" size={14} /><span>{t("ffmpeg.missing")}</span></div>
-                          {/if}
-                        {:else if f.id === "heif"}
-                          {#if heif?.load_errors.length}
-                            <div class="status warn"><Icon name="alert" size={14} /><span>{heif.load_errors.join(" · ")}</span></div>
-                          {/if}
-                          {#if heif?.available}
-                            <div class="status ok"><Icon name="check" size={14} /><span>libheif {heif.version ?? ""} · {heif.path}</span></div>
-                            <div class="status">
-                              {#if heif.installable}
-                                <button class="btn sm" disabled={heif.installing} onclick={installHeif}
-                                  >{heif.installing ? t("heif.installing") : t("heif.reinstall")}</button
-                                >
+    {#if !paged || inPage}
+      <div class="main" transition:slide={{ x: paged ? 60 : 0 }}>
+        {#key current?.id}
+          <div class="scroll" in:fade>
+            {#if current}
+              {@const s = current}
+              <section>
+                {#if !paged}<h3 class="stitle">{t(s.title)}</h3>{/if}
+                {#each s.groups as g, gi (gi)}
+                  <div class="group">
+                    {#if g.title}<div class="gtitle">{t(g.title)}</div>{/if}
+                    {#if g.note}<p class="gnote">{t(g.note)}</p>{/if}
+                    <div class="card">
+                      {#each g.fields as f, fi (fi)}
+                        {#if f.kind === "custom"}
+                          <div class="custom">
+                            {#if f.id === "cache"}
+                              {#if stats}
+                                {@const cap = Math.max(1, stats.capacity_bytes)}
+                                <div class="meter">
+                                  <div class="mbar">
+                                    <i class="alloc" style:width="{(stats.allocated_bytes / cap) * 100}%"></i>
+                                    <i class="used" style:width="{(stats.used_bytes / cap) * 100}%"></i>
+                                  </div>
+                                  <div class="kv">
+                                    <span><em>{t("cache.capacity")}</em>{fmtBytes(stats.capacity_bytes)}</span>
+                                    <span><em>{t("cache.reserved")}</em>{fmtBytes(stats.allocated_bytes)}</span>
+                                    <span><em>{t("cache.used")}</em>{fmtBytes(stats.used_bytes)} · {stats.items}</span>
+                                    <span
+                                      ><em>{t("cache.hitRate")}</em>{stats.hits + stats.misses === 0
+                                        ? "–"
+                                        : `${Math.round((stats.hits / (stats.hits + stats.misses)) * 100)}%`}</span
+                                    >
+                                  </div>
+                                </div>
                               {/if}
-                              <button class="btn sm" onclick={retryHeif}>{t("heif.retry")}</button>
-                              {#if heifRetried != null}<span class="grow">{t("heif.retried", { n: heifRetried })}</span>{/if}
-                            </div>
-                          {:else if heif?.installable}
-                            <div class="status warn">
-                              <Icon name="alert" size={14} />
-                              <span class="grow">{t("heif.missing")}</span>
-                              <button class="btn sm primary" disabled={heif.installing} onclick={installHeif}
-                                >{heif.installing ? t("heif.installing") : t("heif.install", { size: fmtBytes(heif.size) })}</button
-                              >
-                            </div>
-                          {:else if heif}
-                            <div class="status warn"><Icon name="alert" size={14} /><span>{t("heif.system")}</span></div>
-                          {/if}
-                        {:else if f.id === "log"}
-                          <div class="status">
-                            <button class="btn sm" onclick={copyLog}>{logCopied ? t("log.copied") : t("log.copy")}</button>
-                            <button class="btn sm" onclick={() => api.logOpen(false).catch((e) => (logError = asCmdError(e).message))}>{t("log.open")}</button>
-                            <button class="btn sm ghost" onclick={() => api.logOpen(true).catch((e) => (logError = asCmdError(e).message))}>{t("log.folder")}</button>
-                            <button class="btn sm ghost" onclick={() => api.logClear().then(() => (logCopied = false))}>{t("log.clear")}</button>
-                          </div>
-                          {#if logError}<div class="status warn"><Icon name="alert" size={14} /><span>{logError}</span></div>{/if}
-                        {:else if f.id === "analysis_sources"}
-                          {#each sources as s (s.id)}
-                            <div class="source-mode">
-                              <span>{s.name}</span>
-                              <Select
-                                value={draft.analysis?.source_modes?.[String(s.id)] ?? "auto"}
-                                label={s.name}
-                                options={[
-                                  { value: "auto", label: t("set.analysis.mode.auto") },
-                                  { value: "real", label: t("set.analysis.mode.real") },
-                                  { value: "anime", label: t("set.analysis.mode.anime") },
-                                  { value: "off", label: t("set.analysis.mode.off") },
-                                ]}
-                                onchange={(v) => {
-                                  const modes = { ...(draft.analysis.source_modes ?? {}) };
-                                  if (v === "auto") delete modes[String(s.id)];
-                                  else modes[String(s.id)] = v;
-                                  draft.analysis.source_modes = modes;
-                                }}
-                              />
-                            </div>
-                          {:else}
-                            <p class="text">{t("side.noSources")}</p>
-                          {/each}
-                        {:else if f.id === "lock"}
-                          {#if bundle.locked}
-                            <p class="text">{t("lock.lockedNote")}</p>
-                            <div><button class="btn danger" disabled={lockBusy} onclick={liftLock}>{t("lock.remove")}</button></div>
-                          {:else}
-                            <p class="text">{t("lock.note")}</p>
-                            <div class="lockform">
-                              <input class="input" type="password" autocomplete="new-password" placeholder={t("lock.password")} bind:value={lockPw} />
-                              <input class="input" type="password" autocomplete="new-password" placeholder={t("lock.confirm")} bind:value={lockPw2} />
-                              <div class="pair">
-                                <input class="input" readonly placeholder={t("lock.keyfile")} value={lockKeyfile} />
-                                <button class="btn" onclick={pickLockKeyfile}>{t("common.browse")}</button>
+                              <div class="status">
+                                <span class="grow">{cacheNote || t("cache.applyNote")}</span>
+                                <button class="btn sm" disabled={cacheBusy} onclick={clearCache}>{t("cache.clear")}</button>
+                                <button class="btn sm primary" disabled={cacheBusy} onclick={resizeCache}>{t("cache.resize")}</button>
                               </div>
-                              <div>
-                                <button class="btn primary" disabled={lockBusy || !lockPw || bundle.mode !== "autosave"} onclick={applyLock}
-                                  ><Icon name="lock" size={14} />{t("lock.apply")}</button
-                                >
+                            {:else if f.id === "scheduler"}
+                              {@const mode = appDraft.hardware.scheduler}
+                              {@const path = `hardware.viewer_share_${mode}`}
+                              {@const pct = Math.round((get(appDraft, path) ?? 0.5) * 100)}
+                              <div class="share">
+                                <p class="share-help">{t(SHARE_HELP[mode])}</p>
+                                <div class="share-row">
+                                  <span class="share-lbl">{t("set.viewerShare")}</span>
+                                  <input
+                                    class="share-range"
+                                    type="range"
+                                    min="5"
+                                    max="95"
+                                    step="5"
+                                    value={pct}
+                                    aria-label={t("set.viewerShare")}
+                                    oninput={(e) => set(appDraft, path, +e.currentTarget.value / 100)}
+                                  />
+                                  <span class="num">
+                                    <input
+                                      class="input"
+                                      type="number"
+                                      min="5"
+                                      max="95"
+                                      step="1"
+                                      value={pct}
+                                      onchange={(e) => set(appDraft, path, Math.min(95, Math.max(5, Math.round(+e.currentTarget.value))) / 100)}
+                                    />
+                                    <span class="unit">%</span>
+                                  </span>
+                                </div>
+                                <div class="share-bar">
+                                  <i style:width="{pct}%"><span>{t("set.share.viewer")} {pct}</span></i>
+                                  <b><span>{t("set.share.rest")} {100 - pct}</span></b>
+                                </div>
                               </div>
-                            </div>
-                          {/if}
-                          {#if lockError}<p class="err">{lockError}</p>{/if}
-                        {/if}
-                      </div>
-                    {:else}
-                      {@const obj = target(f)}
-                      <div class="row" class:stack={f.kind === "columns" || f.kind === "list"}>
-                        <div class="lbl">
-                          <span>{t(f.label)}</span>
-                          {#if f.help}<small>{t(f.help)}</small>{/if}
-                        </div>
-                        <div class="ctl">
-                          {#if f.kind === "toggle"}
-                            <button
-                              class="switch"
-                              class:on={!!get(obj, f.path)}
-                              role="switch"
-                              aria-checked={!!get(obj, f.path)}
-                              aria-label={t(f.label)}
-                              onclick={() => set(obj, f.path, !get(obj, f.path))}
-                            ></button>
-                          {:else if f.kind === "number"}
-                            <span class="num">
-                              <input
-                                class="input"
-                                type="number"
-                                min={f.min}
-                                max={f.max}
-                                step={f.step}
-                                value={+(get(obj, f.path) / (f.scale ?? 1)).toFixed(4)}
-                                onchange={(e) => set(obj, f.path, Math.round(+e.currentTarget.value * (f.scale ?? 1) * 1e6) / 1e6)}
-                              />
-                              {#if f.unit}<span class="unit">{f.unit}</span>{/if}
-                            </span>
-                          {:else if f.kind === "select"}
-                            {@const opts = options(f)}
-                            {#if opts.length <= 3}
-                              <div class="seg sm">
-                                {#each opts as o (o.value)}
-                                  <button class:on={get(obj, f.path) === o.value} onclick={() => set(obj, f.path, o.value)}>{o.label}</button>
-                                {/each}
+                            {:else if f.id === "ffmpeg"}
+                              {#if ffmpeg?.available}
+                                <div class="status ok"><Icon name="check" size={14} /><span>FFmpeg · {ffmpeg.version ?? ffmpeg.path}</span></div>
+                                {#if incompatible.length > 0 && draft.playback.suggest_conversion}
+                                  <div class="status">
+                                    <span class="grow">{t("ffmpeg.incompatible", { n: incompatible.length })}</span>
+                                    <button
+                                      class="btn sm primary"
+                                      disabled={convertStarted}
+                                      onclick={() => {
+                                        convertStarted = true;
+                                        api.convertMedia(incompatible);
+                                      }}>{convertStarted ? t("ffmpeg.converting") : t("ffmpeg.convertAll")}</button
+                                    >
+                                  </div>
+                                {/if}
+                              {:else if ffmpeg?.os_media}
+                                <div class="status ok"><Icon name="check" size={14} /><span>{t("ffmpeg.osMedia")}</span></div>
+                              {:else if ffmpeg}
+                                <div class="status warn"><Icon name="alert" size={14} /><span>{t("ffmpeg.missing")}</span></div>
+                              {/if}
+                            {:else if f.id === "heif"}
+                              {#if heif?.load_errors.length}
+                                <div class="status warn"><Icon name="alert" size={14} /><span>{heif.load_errors.join(" · ")}</span></div>
+                              {/if}
+                              {#if heif?.available}
+                                <div class="status ok"><Icon name="check" size={14} /><span>libheif {heif.version ?? ""} · {heif.path}</span></div>
+                                <div class="status">
+                                  {#if heif.installable}
+                                    <button class="btn sm" disabled={heif.installing} onclick={installHeif}
+                                      >{heif.installing ? t("heif.installing") : t("heif.reinstall")}</button
+                                    >
+                                  {/if}
+                                  <button class="btn sm" onclick={retryHeif}>{t("heif.retry")}</button>
+                                  {#if heifRetried != null}<span class="grow">{t("heif.retried", { n: heifRetried })}</span>{/if}
+                                </div>
+                              {:else if heif?.installable}
+                                <div class="status warn">
+                                  <Icon name="alert" size={14} />
+                                  <span class="grow">{t("heif.missing")}</span>
+                                  <button class="btn sm primary" disabled={heif.installing} onclick={installHeif}
+                                    >{heif.installing ? t("heif.installing") : t("heif.install", { size: fmtBytes(heif.size) })}</button
+                                  >
+                                </div>
+                              {:else if heif}
+                                <div class="status warn"><Icon name="alert" size={14} /><span>{t("heif.system")}</span></div>
+                              {/if}
+                            {:else if f.id === "log"}
+                              <div class="status">
+                                <button class="btn sm" onclick={copyLog}>{logCopied ? t("log.copied") : t("log.copy")}</button>
+                                <button class="btn sm" onclick={() => api.logOpen(false).catch((e) => (logError = asCmdError(e).message))}>{t("log.open")}</button>
+                                <button class="btn sm ghost" onclick={() => api.logOpen(true).catch((e) => (logError = asCmdError(e).message))}>{t("log.folder")}</button>
+                                <button class="btn sm ghost" onclick={() => api.logClear().then(() => (logCopied = false))}>{t("log.clear")}</button>
                               </div>
-                            {:else}
-                              <Select class="wide-select" value={get(obj, f.path)} options={opts} label={t(f.label)} onchange={(v) => set(obj, f.path, v)} />
+                              {#if logError}<div class="status warn"><Icon name="alert" size={14} /><span>{logError}</span></div>{/if}
+                            {:else if f.id === "analysis_sources"}
+                              {#each sources as s (s.id)}
+                                <div class="source-mode">
+                                  <span>{s.name}</span>
+                                  <Select
+                                    value={draft.analysis?.source_modes?.[String(s.id)] ?? "auto"}
+                                    label={s.name}
+                                    options={[
+                                      { value: "auto", label: t("set.analysis.mode.auto") },
+                                      { value: "real", label: t("set.analysis.mode.real") },
+                                      { value: "anime", label: t("set.analysis.mode.anime") },
+                                      { value: "off", label: t("set.analysis.mode.off") },
+                                    ]}
+                                    onchange={(v) => {
+                                      const modes = { ...(draft.analysis.source_modes ?? {}) };
+                                      if (v === "auto") delete modes[String(s.id)];
+                                      else modes[String(s.id)] = v;
+                                      draft.analysis.source_modes = modes;
+                                    }}
+                                  />
+                                </div>
+                              {:else}
+                                <p class="text">{t("side.noSources")}</p>
+                              {/each}
+                            {:else if f.id === "lock"}
+                              {#if bundle.locked}
+                                <p class="text">{t("lock.lockedNote")}</p>
+                                <div><button class="btn danger" disabled={lockBusy} onclick={liftLock}>{t("lock.remove")}</button></div>
+                              {:else}
+                                <p class="text">{t("lock.note")}</p>
+                                <div class="lockform">
+                                  <input class="input" type="password" autocomplete="new-password" placeholder={t("lock.password")} bind:value={lockPw} />
+                                  <input class="input" type="password" autocomplete="new-password" placeholder={t("lock.confirm")} bind:value={lockPw2} />
+                                  <div class="pair">
+                                    <input class="input" readonly placeholder={t("lock.keyfile")} value={lockKeyfile} />
+                                    <button class="btn" onclick={pickLockKeyfile}>{t("common.browse")}</button>
+                                  </div>
+                                  <div>
+                                    <button class="btn primary" disabled={lockBusy || !lockPw || bundle.mode !== "autosave"} onclick={applyLock}
+                                      ><Icon name="lock" size={14} />{t("lock.apply")}</button
+                                    >
+                                  </div>
+                                </div>
+                              {/if}
+                              {#if lockError}<p class="err">{lockError}</p>{/if}
                             {/if}
-                          {:else if f.kind === "color"}
-                            <div class="swatches">
-                              {#each ACCENTS as c (c)}
+                          </div>
+                        {:else}
+                          {@const obj = target(f)}
+                          <div class="row" class:stack={f.kind === "columns" || f.kind === "list"} class:broad={f.kind === "text" || f.kind === "select" || f.kind === "color"}>
+                            <div class="lbl">
+                              <span>{t(f.label)}</span>
+                              {#if f.help}<small>{t(f.help)}</small>{/if}
+                            </div>
+                            <div class="ctl">
+                              {#if f.kind === "toggle"}
                                 <button
-                                  class="sw"
-                                  class:on={get(obj, f.path) === c}
-                                  style:background={c}
-                                  aria-label={c}
-                                  onclick={() => set(obj, f.path, c)}
+                                  class="switch"
+                                  class:on={!!get(obj, f.path)}
+                                  role="switch"
+                                  aria-checked={!!get(obj, f.path)}
+                                  aria-label={t(f.label)}
+                                  onclick={() => set(obj, f.path, !get(obj, f.path))}
                                 ></button>
-                              {/each}
-                              <input class="input hex" value={get(obj, f.path)} onchange={(e) => set(obj, f.path, e.currentTarget.value.trim())} />
+                              {:else if f.kind === "number"}
+                                <span class="num">
+                                  <input
+                                    class="input"
+                                    type="number"
+                                    min={f.min}
+                                    max={f.max}
+                                    step={f.step}
+                                    value={+(get(obj, f.path) / (f.scale ?? 1)).toFixed(4)}
+                                    onchange={(e) => set(obj, f.path, Math.round(+e.currentTarget.value * (f.scale ?? 1) * 1e6) / 1e6)}
+                                  />
+                                  {#if f.unit}<span class="unit">{f.unit}</span>{/if}
+                                </span>
+                              {:else if f.kind === "select"}
+                                {@const opts = options(f)}
+                                {#if opts.length <= 3}
+                                  <div class="seg sm">
+                                    {#each opts as o (o.value)}
+                                      <button class:on={get(obj, f.path) === o.value} onclick={() => set(obj, f.path, o.value)}>{o.label}</button>
+                                    {/each}
+                                  </div>
+                                {:else}
+                                  <Select class="wide-select" value={get(obj, f.path)} options={opts} label={t(f.label)} onchange={(v) => set(obj, f.path, v)} />
+                                {/if}
+                              {:else if f.kind === "color"}
+                                <div class="swatches">
+                                  {#each ACCENTS as c (c)}
+                                    <button
+                                      class="sw"
+                                      class:on={get(obj, f.path) === c}
+                                      style:background={c}
+                                      aria-label={c}
+                                      onclick={() => set(obj, f.path, c)}
+                                    ></button>
+                                  {/each}
+                                  <input class="input hex" value={get(obj, f.path)} onchange={(e) => set(obj, f.path, e.currentTarget.value.trim())} />
+                                </div>
+                              {:else if f.kind === "list"}
+                                <input
+                                  class="input wide"
+                                  value={(get(obj, f.path) ?? []).join(", ")}
+                                  onchange={(e) => set(obj, f.path, e.currentTarget.value.split(",").map((x) => x.trim()).filter(Boolean))}
+                                />
+                              {:else if f.kind === "columns"}
+                                {@const cols = get(obj, f.path) as string[]}
+                                <div class="chips">
+                                  {#each COLUMNS as c (c.key)}
+                                    <button
+                                      class="chipbtn"
+                                      class:on={cols.includes(c.key)}
+                                      disabled={c.key === "name"}
+                                      onclick={() =>
+                                        set(obj, f.path, cols.includes(c.key) ? cols.filter((k) => k !== c.key) : COLUMNS.map((x) => x.key).filter((k) => k === c.key || cols.includes(k)))}
+                                    >
+                                      {#if cols.includes(c.key)}<Icon name="check" size={12} />{/if}{t(c.label)}
+                                    </button>
+                                  {/each}
+                                </div>
+                              {:else}
+                                <input
+                                  class="input wide"
+                                  placeholder={f.placeholder}
+                                  value={get(obj, f.path) ?? ""}
+                                  onchange={(e) => set(obj, f.path, e.currentTarget.value)}
+                                />
+                              {/if}
                             </div>
-                          {:else if f.kind === "list"}
-                            <input
-                              class="input wide"
-                              value={(get(obj, f.path) ?? []).join(", ")}
-                              onchange={(e) => set(obj, f.path, e.currentTarget.value.split(",").map((x) => x.trim()).filter(Boolean))}
-                            />
-                          {:else if f.kind === "columns"}
-                            {@const cols = get(obj, f.path) as string[]}
-                            <div class="chips">
-                              {#each COLUMNS as c (c.key)}
-                                <button
-                                  class="chipbtn"
-                                  class:on={cols.includes(c.key)}
-                                  disabled={c.key === "name"}
-                                  onclick={() =>
-                                    set(obj, f.path, cols.includes(c.key) ? cols.filter((k) => k !== c.key) : COLUMNS.map((x) => x.key).filter((k) => k === c.key || cols.includes(k)))}
-                                >
-                                  {#if cols.includes(c.key)}<Icon name="check" size={12} />{/if}{t(c.label)}
-                                </button>
-                              {/each}
-                            </div>
-                          {:else}
-                            <input
-                              class="input wide"
-                              placeholder={f.placeholder}
-                              value={get(obj, f.path) ?? ""}
-                              onchange={(e) => set(obj, f.path, e.currentTarget.value)}
-                            />
-                          {/if}
-                        </div>
-                      </div>
-                    {/if}
-                  {/each}
-                </div>
-              </div>
-            {/each}
-          </section>
-        {/each}
-        <div class="tail"></div>
+                          </div>
+                        {/if}
+                      {/each}
+                    </div>
+                  </div>
+                {/each}
+              </section>
+            {/if}
+          </div>
+        {/key}
       </div>
+    {/if}
 
-      <footer>
+    {#if !paged || dirty || error}
+      <footer transition:expand>
         {#if error}<span class="err">{error}</span>{:else if dirty}<span class="dirty">{t("set.unsaved")}</span>{/if}
         <span class="grow"></span>
         <button class="btn ghost" disabled={!dirty} onclick={reset}>{t("set.revert")}</button>
-        <button class="btn" onclick={cancel}>{t("common.cancel")}</button>
+        {#if !paged}<button class="btn" onclick={cancel}>{t("common.cancel")}</button>{/if}
         <button class="btn primary" disabled={saving || !dirty} onclick={save}>{t("common.save")}</button>
       </footer>
-    </div>
-    <button class="icon-btn close" onclick={cancel} aria-label={t("common.close")}><Icon name="x" size={16} /></button>
+    {/if}
+    {#if !paged}<button class="icon-btn close" onclick={cancel} aria-label={t("common.close")}><Icon name="x" size={16} /></button>{/if}
   </div>
 </div>
 
 <style>
+  /* Sidebar | page, with the buttons under the page. */
   .settings {
     position: relative;
+    display: grid;
+    grid-template: minmax(0, 1fr) auto / 232px minmax(0, 1fr);
     width: min(1060px, 100%);
     height: min(780px, 100%);
-    flex-direction: row;
   }
   .nav {
-    width: 232px;
-    flex-shrink: 0;
+    grid-area: 1 / 1 / 3 / 2;
     display: flex;
     flex-direction: column;
     background: var(--surface-2);
@@ -635,8 +683,8 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    height: 32px;
-    padding: 0 12px;
+    min-height: 32px;
+    padding: 4px 12px;
     border: 0;
     border-radius: var(--radius-pill);
     background: transparent;
@@ -662,17 +710,37 @@
     color: var(--accent);
   }
   .main {
-    flex: 1;
+    grid-area: 1 / 2;
     min-width: 0;
+    min-height: 0;
     display: flex;
     flex-direction: column;
+  }
+  .nav-text {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+  }
+  .nav-text > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nav-text small {
+    color: var(--faint);
+    font-size: 11px;
+    font-weight: 400;
+  }
+  .none {
+    margin: 12px;
+    color: var(--muted);
+    font-size: 12px;
   }
   .scroll {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 8px 36px 0;
-    scroll-padding-top: 8px;
+    padding: 8px 36px;
   }
   section {
     padding-top: 22px;
@@ -984,10 +1052,8 @@
     color: var(--danger);
     font-size: 12px;
   }
-  .tail {
-    height: 40vh;
-  }
   footer {
+    grid-area: 2 / 2;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -1003,53 +1069,134 @@
     top: 12px;
     right: 12px;
   }
-  @media (max-width: 760px) {
-    .settings {
-      flex-direction: column;
-    }
-    .settings {
-      height: 100%;
-    }
-    .nav {
-      width: auto;
-      border-right: 0;
-      border-bottom: 1px solid var(--border);
-    }
-    /* Sections become one scrolling row of chips. */
-    .nav-list {
-      display: flex;
-      overflow-x: auto;
-      overflow-y: hidden;
-      gap: 4px;
-      padding: 0 12px 10px;
-      scrollbar-width: none;
-    }
-    .nav-item {
-      flex-shrink: 0;
-      white-space: nowrap;
-    }
-    .main {
-      flex: 1;
-      min-height: 0;
-    }
-    footer {
-      flex-wrap: wrap;
-    }
-    .scroll {
-      padding: 8px 16px 0;
-    }
-    .row {
-      flex-wrap: wrap;
-    }
-    .ctl {
-      max-width: 100%;
-      min-width: 0;
-    }
-    .input.wide {
-      min-width: 0;
-    }
-    .kv {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
+  /* Phones and narrow windows fill the screen. */
+  .scrim.full {
+    padding: 0;
+  }
+  .settings.full {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  }
+  /* Header, then the list or a section's page in the same place, then the buttons while
+     there is something to save. */
+  .paged {
+    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  }
+  .paged > .top {
+    grid-area: 1 / 1;
+    gap: 4px;
+    height: 56px;
+    padding: 0 12px 0 8px;
+  }
+  .paged > .top h2 {
+    font-size: 18px;
+  }
+  .paged > .nav,
+  .paged > .main {
+    grid-area: 2 / 1;
+    background: var(--surface);
+    border: 0;
+  }
+  .paged > footer {
+    grid-area: 3 / 1;
+    padding: 10px 16px;
+  }
+  .paged .nav-head {
+    padding: 14px 16px 10px;
+  }
+  .paged .find {
+    background: var(--surface-2);
+  }
+  .paged .nav-list {
+    gap: 0;
+    padding: 0 16px 24px;
+  }
+  .paged .nav-item {
+    gap: 14px;
+    min-height: 54px;
+    padding: 8px 14px;
+    border-radius: 0;
+    background: var(--surface-2);
+    color: var(--fg);
+    font-size: 15px;
+  }
+  .paged .nav-item + .nav-item {
+    border-top: 1px solid var(--border);
+  }
+  .paged .nav-item:first-child {
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+  .paged .nav-item:last-child {
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  }
+  .paged .nav-item:only-child {
+    border-radius: var(--radius-lg);
+  }
+  .paged .nav-item:active {
+    background: var(--surface-3);
+  }
+  .paged .nav-text small {
+    font-size: 12px;
+  }
+  .paged .scroll {
+    padding: 0 16px 24px;
+  }
+  .paged section {
+    padding-top: 16px;
+  }
+  .paged .lbl > span {
+    font-size: 14px;
+  }
+  .paged .row,
+  .paged .custom {
+    gap: 14px;
+    padding: 12px 14px;
+  }
+  .paged .status {
+    flex-wrap: wrap;
+  }
+  /* Controls too wide to share a line with their label go under it. */
+  .paged .row.broad,
+  .paged .row.stack {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .paged .row.broad .ctl,
+  .paged .row.stack .ctl {
+    max-width: 100%;
+    justify-content: stretch;
+  }
+  .paged .row.broad .seg {
+    flex: 1;
+    min-width: 0;
+  }
+  .paged .row.broad .seg button {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    padding: 0 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .paged .ctl :global(.wide-select) {
+    flex: 1;
+    min-width: 0;
+  }
+  .paged .sw {
+    width: 30px;
+    height: 30px;
+  }
+  .paged .num .input {
+    width: 92px;
+  }
+  .paged .input.wide {
+    min-width: 0;
+  }
+  .paged .kv {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 </style>

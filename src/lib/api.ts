@@ -122,6 +122,9 @@ export interface MediaBrief {
 
 /** Key of the built-in on/off favorite field. */
 export const FAVORITE_FIELD = "x.favorite";
+/** Built-in rating: whole, or in halves with `experimental.half_ratings`. */
+export const RATING_FIELD = "x.rating";
+export const TAGS_FIELD = "x.tags";
 
 /** Mirror of `vp_core::edit::EditSpec`. */
 export interface EditSpec {
@@ -523,6 +526,19 @@ export interface AppSettings {
     slow_view_ms: number;
     slow_db_ms: number;
   };
+  /** Features to try out (`ExperimentalSettings`), off unless turned on. */
+  experimental: {
+    half_ratings: boolean;
+    swipe_hold_rating: boolean;
+    rating_hold_ms: number;
+    rating_arc_px: number;
+    hold_tags: boolean;
+    tag_recent: number;
+    tag_rows: number;
+    tag_side_px: number;
+    tag_scroll_px: number;
+    tag_confirm_remove: boolean;
+  };
   /** Remembered bundle passwords (`vault.rs`). */
   security: {
     biometric_unlock: boolean;
@@ -801,6 +817,8 @@ export const api = {
     invoke<number>("edit_folder_values", { sourceId, path, key, edit, recursive }),
   /** Known values of a text or enum field starting with `prefix`, most used first. */
   suggestValues: (key: string, prefix: string, limit?: number) => invoke<string[]>("suggest_values", { key, prefix, limit }),
+  /** Values of a multi-valued field (tags), the most recently given first. */
+  recentValues: (key: string, limit: number) => invoke<string[]>("recent_values", { key, limit }),
   queryVocabulary: (locale: string) => invoke<Vocabulary>("query_vocabulary", { locale }),
   listSavedQueries: (locale: string) => invoke<SavedQuery[]>("list_saved_queries", { locale }),
   saveQuery: (id: number | null, label: string, text: string) => invoke<number>("save_query", { id, label, text }),

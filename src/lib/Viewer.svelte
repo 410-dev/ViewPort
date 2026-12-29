@@ -17,14 +17,18 @@
     onConvert,
     asCmdError,
     FAVORITE_FIELD,
+    RATING_FIELD,
+    TAGS_FIELD,
     type ConvertEvent,
+    type FieldInfo,
     type LoopSegment,
     type MediaBrief,
+    type MediaDetail,
     type Settings,
   } from "./api";
   import { invalidate } from "./views/briefs.svelte";
   import { broadcast } from "./sync";
-  import { t } from "./i18n.svelte";
+  import { i18n, t } from "./i18n.svelte";
   import { done } from "./toast.svelte";
   import { fraction, tasks } from "./tasks.svelte";
   import { fmtBytes } from "./format";
@@ -44,6 +48,9 @@
   import { heading, lookahead } from "./lookahead";
   import { keepDecoded } from "./decoded";
   import { briefs as libraryBriefs } from "./views/briefs.svelte";
+  import RatingArc from "./viewer/RatingArc.svelte";
+  import TagMenu, { type TagLists } from "./viewer/TagMenu.svelte";
+  import { arcValue, openArc, type Arc } from "./viewer/arc";
 
   /**
    * One viewer pane. `ViewerShell` lays out up to `windows.max_viewer_panes` of them;
@@ -638,6 +645,10 @@
 
   function armHold() {
     cancelHold();
+    if (tagHold) {
+      if (cur && gesture?.type === "touch") holdTimer = setTimeout(openTags, vs?.hold_ms ?? 450);
+      return;
+    }
     if (cur?.kind !== "video" || !video) return;
     holdTimer = setTimeout(() => {
       holdTimer = undefined;
@@ -979,7 +990,17 @@
   }
 
   const pointers = new Map<number, { x: number; y: number }>();
-  let gesture: { x: number; y: number; t: number; type: string; moved: boolean; pinched: boolean; swipe: boolean } | null = null;
+  let gesture: {
+    x: number;
+    y: number;
+    t: number;
+    type: string;
+    moved: boolean;
+    pinched: boolean;
+    swipe: boolean;
+    /** Read ahead while swiping up, for the rating arc. */
+    detail?: Promise<MediaDetail | null>;
+  } | null = null;
   /** Vertical drag offset while swiping for favorite (touch). */
   let pull = $state(0);
   /** Swiping up marks a favorite, down unmarks it; each direction has its own setting. */
@@ -1005,6 +1026,146 @@
     const [a, b] = [...pointers.values()];
     return Math.hypot(a.x - b.x, a.y - b.y);
   };
+
+  // ---- experimental holds (phones). Both take the finger over from swiping and zooming
+  // until it is let go; a second finger or a cancelled touch ends them without a change.
+  const exp = $derived(prefs.app?.experimental);
+  const rateHold = $derived(isMobile && (exp?.swipe_hold_rating ?? false));
+  const tagHold = $derived(isMobile && (exp?.hold_tags ?? false));
+  let fieldList: Promise<FieldInfo[]> | null = null;
+  /** A built-in field and its name in the UI's language. */
+  async function builtinField(key: string) {
+    const f = (await (fieldList ??= api.listFields().catch((e) => ((fieldList = null), Promise.reject(e))))).find((x) => x.key === key);
+    return f && { ty: f.ty, name: f.names.find(([l]) => l === i18n.locale)?.[1] ?? f.names[0]?.[1] ?? key };
+  }
+  /** The last finger's place on the stage. */
+  function onStage(p: { x: number; y: number }) {
+    const r = stageEl!.getBoundingClientRect();
+    return { x: p.x - r.left, y: p.y - r.top };
+  }
+  /** From here on the touch belongs to a hold: it neither swipes nor taps. */
+  function takeOver(pointerId: number) {
+    if (gesture) {
+      gesture.swipe = false;
+      gesture.moved = true;
+    }
+    clearRest();
+    cancelTap();
+    pull = 0;
+    shrink = 1;
+    lock = null;
+    if (!stageEl!.hasPointerCapture(pointerId)) stageEl!.setPointerCapture(pointerId);
+  }
+  /** Saved: other views of the item follow, and a message says so. */
+  function changed(target: number, what: string) {
+    done(what);
+    invalidate([target]);
+    broadcast("media", [target]);
+    onchanged?.();
+  }
+
+  // Swipe up and hold: rate on an arc beside the finger. Letting go before it opens is the
+  // usual swipe (favorite).
+  let rating = $state<{ target: number; name: string; press: { x: number; y: number }; arc: Arc; start: number; value: number | null } | null>(null);
+  /** Where a swiped-up finger is resting, until the arc opens. */
+  let rest: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  function clearRest() {
+    clearTimeout(rest?.timer);
+    rest = null;
+  }
+  /** Follows an upward swipe: the wait starts over whenever the finger moves on. */
+  function watchRest(e: PointerEvent, dy: number) {
+    if (dy > -favDistance() / 2) return clearRest();
+    if (rest && Math.hypot(e.clientX - rest.x, e.clientY - rest.y) <= 8) return;
+    clearRest();
+    const g = gesture!;
+    g.detail ??= api.mediaDetail(id).catch(() => null);
+    const here = { x: e.clientX, y: e.clientY, timer: setTimeout(() => openRating(e.pointerId, here), exp?.rating_hold_ms ?? 350) };
+    rest = here;
+  }
+  async function openRating(pointerId: number, here: typeof rest) {
+    const target = id;
+    const [detail, field] = await Promise.all([gesture?.detail, builtinField(RATING_FIELD)]);
+    const finger = pointers.get(pointerId);
+    // Let go, moved on, pinched or went to another item meanwhile.
+    if (rest !== here || !finger || !stageEl || id !== target || detail?.id !== target || field?.ty.type !== "ranged_int") return;
+    const press = onStage(finger);
+    const start = Number(detail.values[RATING_FIELD]?.[0] ?? 0);
+    takeOver(pointerId);
+    rating = { target, name: field.name, press, start, value: start, arc: openArc(press, { w: stageW, h: stageH }, exp?.rating_arc_px ?? 110, start, field.ty.max) };
+  }
+  function saveRating({ target, name, start, value }: NonNullable<typeof rating>) {
+    if (value === null || value === start) return;
+    api
+      .setValues([target], RATING_FIELD, value > 0 ? [value] : [])
+      .then(() => changed(target, value > 0 ? t("toast.set", { field: name, value }) : t("toast.clear", { field: name })))
+      .catch((e) => showNotice(asCmdError(e).message, true));
+  }
+
+  // Hold: tag from a list beside the finger.
+  let tagging = $state<{ target: number; press: { x: number; y: number }; finger: { x: number; y: number }; lists: TagLists | null } | null>(null);
+  let tagMenu = $state<ReturnType<typeof TagMenu> | null>(null);
+  /** A tag about to be taken off, waiting for the user's word. */
+  let untag = $state<{ target: number; tag: string } | null>(null);
+  let untagSilently = $state(false);
+  $effect(() => {
+    if (untag) return onBack(() => (untag = null));
+  });
+  function openTags() {
+    holdTimer = undefined;
+    const target = id;
+    const [first] = pointers;
+    if (!first || !stageEl || target === undefined || pointers.size > 1 || !gesture || gesture.moved || gesture.pinched) return;
+    const press = onStage(first[1]);
+    takeOver(first[0]);
+    tagging = { target, press, finger: press, lists: null };
+    const opened = tagging;
+    loadTags(target)
+      .then((lists) => tagging === opened && (opened.lists = lists))
+      .catch((e) => {
+        if (tagging === opened) tagging = null;
+        showNotice(asCmdError(e).message, true);
+      });
+  }
+  async function loadTags(target: number): Promise<TagLists> {
+    const detail: MediaDetail | null = await api.mediaDetail(target);
+    const own = (detail?.values[TAGS_FIELD] ?? []).map(String);
+    // Tags differ by more than case.
+    const has = new Set(own.map((v) => v.toLowerCase()));
+    const n = exp?.tag_recent ?? 5;
+    const [recent, known] = await Promise.all([
+      n > 0 ? api.recentValues(TAGS_FIELD, n + own.length) : [],
+      api.suggestValues(TAGS_FIELD, "", prefs.app?.ui.value_list_limit),
+    ]);
+    const free = (v: string) => !has.has(v.toLowerCase());
+    const order = new Intl.Collator(i18n.locale, { numeric: true }).compare;
+    return { recent: recent.filter(free).slice(0, n), all: [...known.filter(free).sort(order), ...own.sort(order)], on: new Set(own) };
+  }
+  async function setTag(target: number, tag: string, on: boolean) {
+    try {
+      await (on ? api.addValue([target], TAGS_FIELD, tag) : api.removeValue([target], TAGS_FIELD, tag));
+      const field = (await builtinField(TAGS_FIELD).catch(() => null))?.name ?? "";
+      changed(target, t(on ? "toast.add" : "toast.remove", { field, value: tag }));
+    } catch (e) {
+      showNotice(asCmdError(e).message, true);
+    }
+  }
+  function pickTag(target: number, picked: { tag: string; on: boolean } | null | undefined) {
+    if (!picked) return;
+    if (picked.on && (exp?.tag_confirm_remove ?? true)) {
+      untagSilently = false;
+      untag = { target, tag: picked.tag };
+    } else setTag(target, picked.tag, !picked.on);
+  }
+  function untagConfirmed() {
+    if (!untag) return;
+    if (untagSilently && prefs.app) {
+      prefs.app.experimental.tag_confirm_remove = false;
+      savePrefs();
+    }
+    setTag(untag.target, untag.tag, false);
+    untag = null;
+  }
 
   // Back button: leave immersive mode first, then close the viewer.
   $effect(() => {
@@ -1141,6 +1302,12 @@
     if (e.pointerType === "touch") poke();
     finishSlide();
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size > 1) {
+      clearRest();
+      rating = null;
+      tagging = null;
+      if (tagHold) cancelHold();
+    }
     // Capturing over a video would take drags away from its native seek bar.
     if (zoomable) (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     if (pointers.size === 1) {
@@ -1176,6 +1343,14 @@
     const prev = pointers.get(e.pointerId);
     if (!prev) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (rating) {
+      rating.value = arcValue(rating.arc, onStage({ x: e.clientX, y: e.clientY }), exp?.half_ratings ? 0.5 : 1);
+      return;
+    }
+    if (tagging) {
+      tagging.finger = onStage({ x: e.clientX, y: e.clientY });
+      return;
+    }
     if (gesture && !gesture.moved && Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) > 8) {
       gesture.moved = true;
       cancelTap();
@@ -1191,7 +1366,9 @@
       const dx = e.clientX - gesture.x;
       const dy = e.clientY - gesture.y;
       if (!lock && gesture.moved) lock = Math.abs(dx) > Math.abs(dy) ? "h" : "v";
-      const vertical = lock === "v" && (favSwipe(gesture) || pullClose(gesture));
+      const rates = rateHold && gesture.type === "touch";
+      const vertical = lock === "v" && (favSwipe(gesture) || pullClose(gesture) || rates);
+      if (lock === "v" && rates) watchRest(e, dy);
       if ((lock === "h" && ids.length > 1) || vertical) {
         // Videos are not captured on pointerdown (their seek bar needs drags); capture now.
         const el = e.currentTarget as HTMLElement;
@@ -1220,6 +1397,17 @@
     const g = gesture;
     gesture = null;
     cancelHold();
+    clearRest();
+    if (rating) {
+      if (e.type !== "pointercancel") saveRating($state.snapshot(rating));
+      rating = null;
+      return;
+    }
+    if (tagging) {
+      if (e.type !== "pointercancel") pickTag(tagging.target, tagMenu?.choice());
+      tagging = null;
+      return;
+    }
     if (holding) {
       endHold();
       return;
@@ -1347,6 +1535,7 @@
     for (const timer of retryTimers.values()) clearTimeout(timer);
     clearTimeout(hudTimer);
     clearTimeout(holdTimer);
+    clearRest();
     clearTimeout(tapTimer);
     clearTimeout(slideTimer);
     clearTimeout(resizeTimer);
@@ -1382,10 +1571,10 @@
     onpointerup={onPointerUp}
     onpointercancel={onPointerUp}
     ondblclick={onDoubleClick}
-    oncontextmenu={(e) => cur?.kind === "video" && e.preventDefault()}
+    oncontextmenu={(e) => (cur?.kind === "video" || tagHold) && e.preventDefault()}
   >
     <!-- Keyed by id, so an image sliding in keeps its element: no reload, no flash. -->
-    <div class="strip" class:sliding style:transform="translate({swipe}px, {pull}px) scale({shrink})" style:--slide-ms="{slideMs()}ms">
+    <div class="strip" class:sliding={sliding || rating !== null} style:transform="translate({swipe}px, {pull}px) scale({shrink})" style:--slide-ms="{slideMs()}ms">
       {#each strip as s (s.id)}
         {@const b = known.get(s.id) ?? (brief?.id === s.id ? brief : null)}
         <div class="slot" style:transform="translateX({s.pos * 100}%)">
@@ -1576,6 +1765,22 @@
     </div>
   {/if}
 
+  {#if rating}
+    <RatingArc arc={rating.arc} press={rating.press} value={rating.value} start={rating.start} width={stageW} />
+  {/if}
+  {#if tagging}
+    <TagMenu
+      bind:this={tagMenu}
+      press={tagging.press}
+      finger={tagging.finger}
+      lists={tagging.lists}
+      stage={{ w: stageW, h: stageH }}
+      rows={exp?.tag_rows ?? 7}
+      sidePx={exp?.tag_side_px ?? 24}
+      scrollPx={exp?.tag_scroll_px ?? 360}
+    />
+  {/if}
+
   {#if holding}
     <div class="hold-badge" role="status" transition:pop={{ base: "translateX(-50%)" }}>
       <Icon name="fastForward" size={14} />{t("viewer.holdSpeed", { n: Math.round(holdRate * 100) / 100 })}
@@ -1727,6 +1932,29 @@
           <button class="btn danger" disabled={deleting} onclick={deleteConfirmed}>
             {#if deleting}<span class="spinner"></span>{:else}<Icon name="trash" size={14} />{/if}{t("del.confirm")}
           </button>
+        </footer>
+      </div>
+    </div>
+  {/if}
+  {#if untag}
+    <div
+      out:fade
+      class="scrim"
+      role="presentation"
+      onpointerdown={(e) => e.stopPropagation()}
+      onpointerup={(e) => e.stopPropagation()}
+      onclick={(e) => e.target === e.currentTarget && (untag = null)}
+    >
+      <div out:pop class="dialog confirm" role="alertdialog" aria-modal="true" aria-labelledby="vuntag-title">
+        <header><h2 id="vuntag-title">{t("viewer.untagTitle")}</h2></header>
+        <div class="body">
+          <p class="text">{t("viewer.untagBody", { tag: untag.tag })}</p>
+          <label class="again"><input type="checkbox" bind:checked={untagSilently} /><span>{t("viewer.untagSilently")}</span></label>
+        </div>
+        <footer>
+          <span class="grow"></span>
+          <button class="btn ghost" onclick={() => (untag = null)}>{t("common.cancel")}</button>
+          <button class="btn danger" onclick={untagConfirmed}>{t("common.remove")}</button>
         </footer>
       </div>
     </div>
@@ -1955,6 +2183,20 @@
     font-size: 12px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
+  }
+  .again {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    margin-top: 8px;
+    color: var(--fg-2);
+  }
+  .again input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--accent);
   }
   .hold-badge {
     position: absolute;

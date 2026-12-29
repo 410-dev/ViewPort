@@ -52,6 +52,20 @@ export const ONLY_WITH: Record<string, (app: AppSettings) => boolean> = {
   pro: (a) => a.pro.enabled,
 };
 
+/** Settings that tune a feature, hidden until the switch at the given path (device settings) is on. */
+export const TUNES: Record<string, string> = {
+  "experimental.rating_hold_ms": "experimental.swipe_hold_rating",
+  "experimental.rating_arc_px": "experimental.swipe_hold_rating",
+  "experimental.tag_recent": "experimental.hold_tags",
+  "experimental.tag_rows": "experimental.hold_tags",
+  "experimental.tag_side_px": "experimental.hold_tags",
+  "experimental.tag_scroll_px": "experimental.hold_tags",
+  "experimental.tag_confirm_remove": "experimental.hold_tags",
+};
+
+/** Touch gestures: settings with no effect on desktops. */
+export const MOBILE_ONLY = new Set(["experimental.swipe_hold_rating", "experimental.hold_tags"]);
+
 /** Settings with no effect on phones and tablets (WebView switches, windows, tray, FFmpeg). */
 export const DESKTOP_ONLY = new Set([
   "privacy.panic_hide",
@@ -490,6 +504,26 @@ export const SECTIONS: Section[] = [
     icon: "flask",
     title: "set.experimental",
     groups: [
+      {
+        title: "set.exp.rating",
+        fields: [
+          { kind: "toggle", ...app({ path: "experimental.half_ratings", label: "set.exp.half", help: "set.exp.half.help" }) },
+          { kind: "toggle", ...app({ path: "experimental.swipe_hold_rating", label: "set.exp.swipeRate", help: "set.exp.swipeRate.help" }) },
+          { kind: "number", ...app({ path: "experimental.rating_hold_ms", label: "set.exp.rateHold" }), min: 100, max: 2000, step: 50, unit: "ms" },
+          { kind: "number", ...app({ path: "experimental.rating_arc_px", label: "set.exp.rateArc" }), min: 70, max: 200, step: 5, unit: "px" },
+        ],
+      },
+      {
+        title: "set.exp.tags",
+        fields: [
+          { kind: "toggle", ...app({ path: "experimental.hold_tags", label: "set.exp.holdTags", help: "set.exp.holdTags.help" }) },
+          { kind: "toggle", ...app({ path: "experimental.tag_confirm_remove", label: "set.exp.tagConfirm", help: "set.exp.tagConfirm.help" }) },
+          { kind: "number", ...app({ path: "experimental.tag_recent", label: "set.exp.tagRecent" }), min: 0, max: 30, step: 1 },
+          { kind: "number", ...app({ path: "experimental.tag_rows", label: "set.exp.tagRows" }), min: 3, max: 15, step: 1 },
+          { kind: "number", ...app({ path: "experimental.tag_scroll_px", label: "set.exp.tagScroll", help: "set.exp.tagScroll.help" }), min: 60, max: 2000, step: 20, unit: "px/s" },
+          { kind: "number", ...app({ path: "experimental.tag_side_px", label: "set.exp.tagSide", help: "set.exp.tagSide.help" }), min: 8, max: 120, step: 2, unit: "px" },
+        ],
+      },
       {
         title: "set.pro",
         note: "set.pro.note",

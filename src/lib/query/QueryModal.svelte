@@ -2,9 +2,10 @@
   import { fade, pop } from "../ui/motion";
   import { onBack } from "../back.svelte";
   import { untrack } from "svelte";
-  import { api, asCmdError, type SavedQuery, type Vocabulary } from "../api";
+  import { api, asCmdError, RATING_FIELD, type SavedQuery, type Vocabulary } from "../api";
   import { i18n, t, tx } from "../i18n.svelte";
   import { callAt, defaultOp, Lang, normalize, opAllowed, opArity, POSTFIX_OPS, quoteParam, splitParams } from "../query";
+  import { prefs } from "../prefs.svelte";
   import Icon from "../ui/Icon.svelte";
   import QueryInput from "./QueryInput.svelte";
   import Combobox from "../ui/Combobox.svelte";
@@ -453,7 +454,7 @@
                     <input
                       class="input"
                       type="number"
-                      step={ty === "real" ? "any" : "1"}
+                      step={ty === "real" ? "any" : field.key === RATING_FIELD && prefs.app?.experimental.half_ratings ? "0.5" : "1"}
                       value={params[i] ?? ""}
                       oninput={(e) => setParam(i, e.currentTarget.value)}
                     />

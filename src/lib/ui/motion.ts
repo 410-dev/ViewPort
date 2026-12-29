@@ -43,6 +43,17 @@ export function pop(_node: Element, { base = "", y = 10, duration }: { base?: st
   };
 }
 
+/** Slightly past the end and back, for things that spring out of a finger. */
+const spring = (t: number) => 1 + 2.1 * (t - 1) ** 3 + 1.1 * (t - 1) ** 2;
+
+/** Grows out of (and shrinks back into) the point `x`, `y` of the element's own box. */
+export function popFrom(_node: Element, { x, y, duration }: { x: number; y: number; duration?: number }): TransitionConfig {
+  return {
+    duration: reduced() ? 0 : (duration ?? token("--t-pop", 220) * 1.1),
+    css: (t) => `opacity: ${Math.min(1, t * 1.8)}; transform-origin: ${x}px ${y}px; transform: scale(${0.1 + 0.9 * spring(t)})`,
+  };
+}
+
 /** Slides in from (and out to) an edge by `x`/`y` px (side panels, sheets, drawers). */
 export function slide(_node: Element, { x = 0, y = 0, duration }: { x?: number; y?: number; duration?: number } = {}): TransitionConfig {
   return {

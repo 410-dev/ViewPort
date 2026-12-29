@@ -2,10 +2,12 @@
   import Combobox from "../ui/Combobox.svelte";
   import Select from "../ui/Select.svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
-  import { api, asCmdError, type CommonValues, type ExtValue, type FieldInfo, type FieldType, type MediaDetail } from "../api";
+  import { api, asCmdError, RATING_FIELD, type CommonValues, type ExtValue, type FieldInfo, type FieldType, type MediaDetail } from "../api";
   import { fmtBytes, fmtDate, fmtDuration } from "../format";
   import { i18n, t, type Key } from "../i18n.svelte";
   import Icon from "../ui/Icon.svelte";
+  import Star from "../ui/Star.svelte";
+  import { prefs } from "../prefs.svelte";
   import { onDestroy } from "svelte";
   import { broadcast, onSync } from "../sync";
   import { done } from "../toast.svelte";
@@ -29,6 +31,16 @@
   const folder = $derived(folders.length === 1 ? folders[0] : null);
   const ofFolders = $derived(folders.length > 0);
 
+  /** Ratings in halves: the left half of a star is half a point. The backend rounds them down
+   *  while this is off, so values are read again when it changes. */
+  const halves = $derived(prefs.app?.experimental.half_ratings ?? false);
+  function starValue(e: MouseEvent, key: string, n: number) {
+    // `detail` 0: pressed with the keyboard.
+    if (!halves || key !== RATING_FIELD || e.detail === 0) return n;
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    return e.clientX < r.left + r.width / 2 ? n - 0.5 : n;
+  }
+
   let fields = $state<FieldInfo[]>([]);
   let detail = $state<MediaDetail | null>(null);
   /** Several items selected: the values they all share. */
@@ -51,6 +63,7 @@
 
   $effect(() => {
     const list = ids;
+    void halves;
     detail = null;
     if (list.length !== 1) return;
     const id = list[0];
@@ -66,6 +79,7 @@
   // Several items: what they share (each tag on all of them, the same rating everywhere).
   $effect(() => {
     const list = ids;
+    void halves;
     common = null;
     if (ofFolders || list.length < 2) return;
     const timer = setTimeout(() => {
@@ -78,6 +92,7 @@
 
   $effect(() => {
     const f = folder;
+    void halves;
     folderVals = null;
     notice = "";
     if (f) api.folderValues(f.sourceId, f.path).then((v) => folder === f && (folderVals = v)).catch(() => {});
@@ -361,11 +376,13 @@
                 {#each Array.from({ length: ty.max - ty.min }, (_, i) => ty.min + 1 + i) as n (n)}
                   <button
                     class="star"
-                    class:on={cur !== undefined && n <= cur}
                     role="radio"
-                    aria-checked={cur === n}
+                    aria-checked={cur !== undefined && Math.ceil(cur) === n}
                     title={String(n)}
-                    onclick={() => run(() => setVals(f.key, cur === n ? [] : [n]))}><Icon name="star" size={17} /></button
+                    onclick={(e) => {
+                      const v = starValue(e, f.key, n);
+                      run(() => setVals(f.key, cur === v ? [] : [v]));
+                    }}><Star fill={cur === undefined ? 0 : cur - n + 1} /></button
                   >
                 {/each}
               </div>
@@ -605,12 +622,6 @@
   }
   .star:hover {
     background: var(--hover);
-  }
-  .star.on {
-    color: #f5b301;
-  }
-  .star.on :global(path) {
-    fill: currentColor;
   }
   .new {
     display: grid;
