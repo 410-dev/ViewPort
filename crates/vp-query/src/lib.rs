@@ -17,7 +17,7 @@ pub mod value;
 pub use analyze::{Filter, Pred, Query, Sort, analyze};
 pub use compile::{CompileContext, Compiled, SchemaMap, SqlValue, compile};
 pub use error::{ErrorKind, QueryError};
-pub use fields::{FieldDef, FieldRegistry, FieldSource, FieldType};
+pub use fields::{FieldDef, FieldRegistry, FieldSource, FieldType, RATING_FIELD};
 pub use lang::{Op, SortDir};
 pub use parser::parse;
 pub use render::render;

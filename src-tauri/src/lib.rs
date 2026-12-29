@@ -116,6 +116,7 @@ pub fn run() {
             commands::add_value,
             commands::remove_value,
             commands::suggest_values,
+            commands::recent_values,
             commands::query_vocabulary,
             commands::list_saved_queries,
             commands::save_query,

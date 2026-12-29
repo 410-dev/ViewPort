@@ -19,12 +19,14 @@ pub struct CompileContext {
     pub tz_offset_minutes: i32,
     /// Collation used for text sorting, e.g. a registered natural-order collation.
     pub text_collation: String,
+    /// Compare and sort ratings by their exact value (4.5) instead of rounded down (4).
+    pub half_ratings: bool,
     pub schema: SchemaMap,
 }
 
 impl Default for CompileContext {
     fn default() -> Self {
-        Self { now_ms: 0, tz_offset_minutes: 0, text_collation: "NOCASE".into(), schema: SchemaMap::default() }
+        Self { now_ms: 0, tz_offset_minutes: 0, text_collation: "NOCASE".into(), half_ratings: false, schema: SchemaMap::default() }
     }
 }
 
@@ -179,7 +181,7 @@ impl<'a> Compiler<'a> {
             FieldSource::Ext { field_id } => {
                 let ctx = self.ctx;
                 let s = &ctx.schema;
-                let col = format!("ev.{}", self.ext_col(def.ty));
+                let col = self.ext_expr(def);
                 let head = format!(
                     "{} IN (SELECT ev.{} FROM {} ev WHERE ev.{} = {}",
                     s.media_id,
@@ -194,13 +196,18 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    fn ext_col(&self, ty: FieldType) -> &'a str {
+    /// The value of `def` in a row `ev` of the extension value table.
+    fn ext_expr(&self, def: &FieldDef) -> String {
         let s = &self.ctx.schema;
-        match ty.ext_storage() {
+        if self.ctx.half_ratings && def.halves() {
+            return format!("COALESCE(ev.{}, ev.{})", s.ext_real, s.ext_int);
+        }
+        let col = match def.ty.ext_storage() {
             ExtStorage::Int => &s.ext_int,
             ExtStorage::Real => &s.ext_real,
             ExtStorage::Text => &s.ext_text,
-        }
+        };
+        format!("ev.{col}")
     }
 
     /// Condition on a single value expression. May be NULL; callers wrap it.
@@ -328,13 +335,13 @@ impl<'a> Compiler<'a> {
                 // Multi-valued fields sort by their smallest value ascending, largest descending.
                 let agg = if dir == SortDir::Asc { "MIN" } else { "MAX" };
                 format!(
-                    "(SELECT {agg}(ev.{col}) FROM {} ev WHERE ev.{} = {} AND ev.{} = {})",
+                    "(SELECT {agg}({col}) FROM {} ev WHERE ev.{} = {} AND ev.{} = {})",
                     s.ext_table,
                     s.ext_media_id,
                     s.media_id,
                     s.ext_field_id,
                     self.bind(SqlValue::Int(*field_id)),
-                    col = self.ext_col(def.ty),
+                    col = self.ext_expr(def),
                 )
             }
         }
@@ -406,6 +413,24 @@ mod tests {
         let c = compile_src("점수(3:다름)");
         assert!(c.where_sql.starts_with("NOT (m.id IN (SELECT"), "{}", c.where_sql);
         assert_eq!(c.params, [SqlValue::Int(2), SqlValue::Int(3)]);
+    }
+
+    #[test]
+    fn half_ratings() {
+        // Always understood, so a query saved with halves on still opens with them off.
+        let c = compile_src("점수(4.5:이상) 그리고 내림차순 정렬(점수)");
+        assert_eq!(c.params, [SqlValue::Int(2), SqlValue::Real(4.5), SqlValue::Int(2)]);
+        assert!(c.where_sql.contains("ev.int_val >= ") && c.order_sql.contains("MAX(ev.int_val)"), "{c:?}");
+
+        let reg = crate::analyze::tests::registry();
+        let q = crate::parse_query("점수(4.5:이상) 그리고 내림차순 정렬(점수)", &reg).unwrap();
+        let c = compile(&q, &reg, &CompileContext { half_ratings: true, ..Default::default() }).unwrap();
+        assert!(c.where_sql.contains("COALESCE(ev.real_val, ev.int_val) >= "), "{}", c.where_sql);
+        assert!(c.order_sql.contains("MAX(COALESCE(ev.real_val, ev.int_val))"), "{}", c.order_sql);
+        assert_eq!(crate::render(&q, &reg, "en"), "rating(4.5:gte) AND sort desc(rating)");
+        // Only the rating: other whole-number fields still refuse fractions.
+        assert!(crate::parse_query("너비(4.5)", &reg).is_err());
+        assert!(crate::parse_query("점수(a)", &reg).is_err());
     }
 
     #[test]

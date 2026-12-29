@@ -252,6 +252,34 @@ pub enum ExtValue {
     Text(String),
 }
 
+impl ExtValue {
+    /// The `(int_val, real_val, text_val)` columns that store this value in a field of type
+    /// `ty`. A half rating fills two: rounded down as an integer, which is all that builds
+    /// without half ratings look at, and exactly as a real.
+    fn columns(&self, ty: FieldType) -> (Option<i64>, Option<f64>, Option<&str>) {
+        match self {
+            ExtValue::Int(i) => (Some(*i), None, None),
+            ExtValue::Real(r) if matches!(ty, FieldType::RangedInt { .. }) => (Some(r.floor() as i64), Some(*r), None),
+            ExtValue::Real(r) => (None, Some(*r), None),
+            ExtValue::Text(t) => (None, None, Some(t.as_str())),
+        }
+    }
+
+    /// The value of a row, from the same columns.
+    fn from_columns(int: Option<i64>, real: Option<f64>, text: Option<String>) -> Option<Self> {
+        real.map(ExtValue::Real).or(int.map(ExtValue::Int)).or(text.map(ExtValue::Text))
+    }
+}
+
+/// Rounds ratings down to whole ones, for when half ratings are off.
+pub fn whole_ratings(values: &mut std::collections::BTreeMap<String, Vec<ExtValue>>) {
+    for v in values.get_mut(vp_query::RATING_FIELD).into_iter().flatten() {
+        if let ExtValue::Real(r) = v {
+            *v = ExtValue::Int(r.floor() as i64);
+        }
+    }
+}
+
 /// Rows of a folder and every folder below it (`?1` source, `?2` folder path).
 const FOLDER_AND_BELOW: &str = "(path = ?2 OR substr(path, 1, length(?2) + 1) = ?2 || '/')";
 
@@ -658,7 +686,7 @@ impl Db {
 
     /// Replaces the values of an extension field on one item.
     pub fn set_ext_values(&mut self, media_id: i64, field_key: &str, values: &[ExtValue], origin: &str) -> Result<()> {
-        let (field_id, _ty) = self.ext_field(field_key)?;
+        let (field_id, ty) = self.ext_field(field_key)?;
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM ext_value WHERE media_id = ?1 AND field_id = ?2", params![media_id, field_id])?;
         {
@@ -667,11 +695,7 @@ impl Db {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             )?;
             for v in values {
-                let (i, r, t) = match v {
-                    ExtValue::Int(i) => (Some(*i), None, None),
-                    ExtValue::Real(r) => (None, Some(*r), None),
-                    ExtValue::Text(t) => (None, None, Some(t.as_str())),
-                };
+                let (i, r, t) = v.columns(ty);
                 stmt.execute(params![media_id, field_id, i, r, t, origin])?;
             }
         }
@@ -1282,11 +1306,9 @@ impl Db {
         })?;
         for row in rows {
             let (key, i, f, t) = row?;
-            let v = match (i, f, t) {
-                (Some(i), _, _) => ExtValue::Int(i),
-                (_, Some(f), _) => ExtValue::Real(f),
-                (_, _, Some(t)) => ExtValue::Text(t),
-                _ => continue,
+            let v = match ExtValue::from_columns(i, f, t) {
+                Some(v) => v,
+                None => continue,
             };
             detail.values.entry(key).or_default().push(v);
         }
@@ -1295,8 +1317,9 @@ impl Db {
 
     /// What every item in `ids` has in common: per field, the values all of them carry
     /// (a tag on every item, the same rating everywhere). `mixed` names the fields some
-    /// items have a value in that is not shared by all.
-    pub fn common_values(&self, ids: &[i64]) -> Result<CommonValues> {
+    /// items have a value in that is not shared by all. Without `half_ratings`, ratings
+    /// count as rounded down (4 and 4.5 are the same).
+    pub fn common_values(&self, ids: &[i64], half_ratings: bool) -> Result<CommonValues> {
         let json = serde_json::to_string(ids)?;
         let n: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM media WHERE id IN (SELECT value FROM json_each(?1))",
@@ -1308,12 +1331,13 @@ impl Db {
             return Ok(out);
         }
         let mut stmt = self.conn.prepare(
-            "SELECT f.key, v.int_val, v.real_val, v.text_val, COUNT(DISTINCT v.media_id), MIN(v.id) FROM ext_value v
+            "SELECT f.key, v.int_val, CASE WHEN ?2 OR f.key <> ?3 THEN v.real_val END AS exact, v.text_val,
+                    COUNT(DISTINCT v.media_id), MIN(v.id) FROM ext_value v
              JOIN ext_field f ON f.id = v.field_id
              WHERE v.media_id IN (SELECT value FROM json_each(?1))
-             GROUP BY v.field_id, v.int_val, v.real_val, v.text_val ORDER BY 6",
+             GROUP BY v.field_id, v.int_val, exact, v.text_val ORDER BY 6",
         )?;
-        let rows = stmt.query_map([&json], |r| {
+        let rows = stmt.query_map(params![json, half_ratings, vp_query::RATING_FIELD], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, Option<i64>>(1)?,
@@ -1324,11 +1348,9 @@ impl Db {
         })?;
         for row in rows {
             let (key, i, f, t, count) = row?;
-            let v = match (i, f, t) {
-                (Some(i), _, _) => ExtValue::Int(i),
-                (_, Some(f), _) => ExtValue::Real(f),
-                (_, _, Some(t)) => ExtValue::Text(t),
-                _ => continue,
+            let v = match ExtValue::from_columns(i, f, t) {
+                Some(v) => v,
+                None => continue,
             };
             if count == n {
                 out.values.entry(key).or_default().push(v);
@@ -1347,7 +1369,7 @@ impl Db {
             for &id in ids {
                 db.conn.execute("DELETE FROM ext_value WHERE media_id = ?1 AND field_id = ?2", params![id, field_id])?;
                 for v in &values {
-                    db.insert_value(id, field_id, v, origin)?;
+                    db.insert_value(id, (field_id, ty), v, origin)?;
                 }
             }
             Ok(())
@@ -1368,7 +1390,7 @@ impl Db {
                     |r| r.get(0),
                 )?;
                 if !exists {
-                    db.insert_value(id, field_id, &value, origin)?;
+                    db.insert_value(id, (field_id, ty), &value, origin)?;
                 }
             }
             db.conn.execute(
@@ -1409,12 +1431,20 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    fn insert_value(&self, media_id: i64, field_id: i64, v: &ExtValue, origin: &str) -> Result<()> {
-        let (i, r, t) = match v {
-            ExtValue::Int(i) => (Some(*i), None, None),
-            ExtValue::Real(r) => (None, Some(*r), None),
-            ExtValue::Text(t) => (None, None, Some(t.as_str())),
-        };
+    /// Values of a multi-valued (enum) field, the most recently given first. Rows are only
+    /// ever added, so the newest row of each value tells when it was last used.
+    pub fn recent_values(&self, key: &str, limit: usize) -> Result<Vec<String>> {
+        let (field_id, _) = self.ext_field(key)?;
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT text_val FROM ext_value WHERE field_id = ?1 AND text_val IS NOT NULL
+             GROUP BY text_val COLLATE NOCASE ORDER BY MAX(id) DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![field_id, limit as i64], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    fn insert_value(&self, media_id: i64, (field_id, ty): (i64, FieldType), v: &ExtValue, origin: &str) -> Result<()> {
+        let (i, r, t) = v.columns(ty);
         self.conn
             .prepare_cached(
                 "INSERT INTO ext_value (media_id, field_id, int_val, real_val, text_val, origin)
@@ -1844,11 +1874,9 @@ impl Db {
         let mut out = std::collections::BTreeMap::<String, Vec<ExtValue>>::new();
         for row in rows {
             let (key, i, f, t) = row?;
-            let v = match (i, f, t) {
-                (Some(i), _, _) => ExtValue::Int(i),
-                (_, Some(f), _) => ExtValue::Real(f),
-                (_, _, Some(t)) => ExtValue::Text(t),
-                _ => continue,
+            let v = match ExtValue::from_columns(i, f, t) {
+                Some(v) => v,
+                None => continue,
             };
             out.entry(key).or_default().push(v);
         }
@@ -1882,13 +1910,13 @@ impl Db {
                         }
                         for v in values {
                             if replace || !db.folder_has(source_id, p, field_id, v)? {
-                                db.insert_folder_value(source_id, p, field_id, v)?;
+                                db.insert_folder_value(source_id, p, (field_id, ty), v)?;
                             }
                         }
                     }
                     FolderEdit::Add(v) => {
                         if !db.folder_has(source_id, p, field_id, v)? {
-                            db.insert_folder_value(source_id, p, field_id, v)?;
+                            db.insert_folder_value(source_id, p, (field_id, ty), v)?;
                         }
                     }
                     FolderEdit::Remove(v) => {
@@ -1919,15 +1947,15 @@ impl Db {
                     FolderEdit::Set(values) if !multi => {
                         db.conn.execute("DELETE FROM ext_value WHERE media_id = ?1 AND field_id = ?2", params![id, field_id])?;
                         for v in values {
-                            db.insert_value(id, field_id, v, "user")?;
+                            db.insert_value(id, (field_id, ty), v, "user")?;
                         }
                     }
                     FolderEdit::Set(values) => {
                         for v in values {
-                            db.add_value_if_missing(id, field_id, v)?;
+                            db.add_value_if_missing(id, (field_id, ty), v)?;
                         }
                     }
-                    FolderEdit::Add(v) => db.add_value_if_missing(id, field_id, v)?,
+                    FolderEdit::Add(v) => db.add_value_if_missing(id, (field_id, ty), v)?,
                     FolderEdit::Remove(v) => {
                         if let ExtValue::Text(t) = v {
                             db.conn.execute(
@@ -1971,25 +1999,21 @@ impl Db {
         )?)
     }
 
-    fn add_value_if_missing(&self, id: i64, field_id: i64, v: &ExtValue) -> Result<()> {
-        let ExtValue::Text(t) = v else { return self.insert_value(id, field_id, v, "user") };
+    fn add_value_if_missing(&self, id: i64, field: (i64, FieldType), v: &ExtValue) -> Result<()> {
+        let ExtValue::Text(t) = v else { return self.insert_value(id, field, v, "user") };
         let exists: bool = self.conn.query_row(
             "SELECT EXISTS (SELECT 1 FROM ext_value WHERE media_id = ?1 AND field_id = ?2 AND text_val = ?3 COLLATE NOCASE)",
-            params![id, field_id, t],
+            params![id, field.0, t],
             |r| r.get(0),
         )?;
         if !exists {
-            self.insert_value(id, field_id, v, "user")?;
+            self.insert_value(id, field, v, "user")?;
         }
         Ok(())
     }
 
-    fn insert_folder_value(&self, source_id: i64, path: &str, field_id: i64, v: &ExtValue) -> Result<()> {
-        let (i, r, t) = match v {
-            ExtValue::Int(i) => (Some(*i), None, None),
-            ExtValue::Real(r) => (None, Some(*r), None),
-            ExtValue::Text(t) => (None, None, Some(t.as_str())),
-        };
+    fn insert_folder_value(&self, source_id: i64, path: &str, (field_id, ty): (i64, FieldType), v: &ExtValue) -> Result<()> {
+        let (i, r, t) = v.columns(ty);
         self.conn
             .prepare_cached(
                 "INSERT INTO folder_value (source_id, path, field_id, int_val, real_val, text_val, origin)
@@ -2084,6 +2108,12 @@ fn coerce_values(ty: FieldType, values: &[ExtValue], key: &str) -> Result<Vec<Ex
             (FieldType::Real, ExtValue::Int(i)) => Ok(ExtValue::Real(*i as f64)),
             (FieldType::Real, ExtValue::Real(r)) if r.is_finite() => Ok(ExtValue::Real(*r)),
             (FieldType::RangedInt { min, max }, ExtValue::Int(i)) if (min..=max).contains(i) => Ok(ExtValue::Int(*i)),
+            // Ratings go in halves; a whole one is stored as it always was.
+            (FieldType::RangedInt { min, max }, ExtValue::Real(r))
+                if key == vp_query::RATING_FIELD && (r * 2.0).fract() == 0.0 && (min as f64..=max as f64).contains(r) =>
+            {
+                Ok(if r.fract() == 0.0 { ExtValue::Int(*r as i64) } else { ExtValue::Real(*r) })
+            }
             (FieldType::Integer | FieldType::Date | FieldType::Size | FieldType::Duration, ExtValue::Int(i)) => {
                 Ok(ExtValue::Int(*i))
             }

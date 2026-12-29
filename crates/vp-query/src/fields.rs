@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::lang::{Op, normalize};
 
+/// Key of the built-in rating, the one field whose values may be halves ([`FieldDef::halves`]).
+pub const RATING_FIELD: &str = "x.rating";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum FieldType {
@@ -122,6 +125,13 @@ impl FieldDef {
     pub fn alias(mut self, alias: &str) -> Self {
         self.aliases.push(alias.into());
         self
+    }
+
+    /// Values may be halves (4.5). The type stays `RangedInt`, and the integer column always
+    /// holds the value rounded down, so builds that know only whole ratings read, sort and
+    /// sync the same data; the exact value is in the real column next to it.
+    pub fn halves(&self) -> bool {
+        self.key == RATING_FIELD && matches!(self.ty, FieldType::RangedInt { .. })
     }
 
     pub fn display_name(&self, locale: &str) -> &str {

@@ -966,16 +966,85 @@ fn common_values_are_what_every_selected_item_has() {
     let lib = library();
     let db = &lib.db;
     // Items 1 and 2: tags 바다+가족 / 바다; ratings 5 / 3; genres differ.
-    let c = db.common_values(&[1, 2]).unwrap();
+    let c = db.common_values(&[1, 2], true).unwrap();
     assert_eq!(c.values.get("x.tags"), Some(&vec![ExtValue::Text("바다".into())]));
     assert_eq!(c.values.get("x.rating"), None);
     assert!(c.mixed.contains(&"x.rating".to_string()) && c.mixed.contains(&"x.tags".to_string()));
 
     db.set_values_many(&[1, 2, 4], "x.rating", &[ExtValue::Int(3)], "user").unwrap();
-    let c = db.common_values(&[1, 2, 4]).unwrap();
+    let c = db.common_values(&[1, 2, 4], true).unwrap();
     assert_eq!(c.values.get("x.rating"), Some(&vec![ExtValue::Int(3)]));
     assert!(!c.mixed.contains(&"x.rating".to_string()));
     // Ids no longer in the library do not count; nothing selected shares nothing.
-    assert_eq!(db.common_values(&[1, 2, 4, 999]).unwrap().values.get("x.rating"), Some(&vec![ExtValue::Int(3)]));
-    assert!(db.common_values(&[]).unwrap().values.is_empty());
+    assert_eq!(db.common_values(&[1, 2, 4, 999], true).unwrap().values.get("x.rating"), Some(&vec![ExtValue::Int(3)]));
+    assert!(db.common_values(&[], true).unwrap().values.is_empty());
+}
+
+#[test]
+fn half_ratings_stay_readable_as_whole() {
+    let lib = library();
+    let db = &lib.db;
+    let set = |id: i64, v: ExtValue| db.set_values_many(&[id], "x.rating", &[v], "user");
+    set(1, ExtValue::Real(4.5)).unwrap();
+    set(2, ExtValue::Int(4)).unwrap();
+    set(3, ExtValue::Real(5.0)).unwrap();
+    // What a build without half ratings reads: the integer column, rounded down.
+    let row = |id: i64| {
+        db.conn()
+            .query_row(
+                "SELECT v.int_val, v.real_val FROM ext_value v JOIN ext_field f ON f.id = v.field_id WHERE f.key = 'x.rating' AND v.media_id = ?1",
+                [id],
+                |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, Option<f64>>(1)?)),
+            )
+            .unwrap()
+    };
+    assert_eq!(row(1), (Some(4), Some(4.5)));
+    assert_eq!(row(3), (Some(5), None), "whole ratings are stored as before");
+    let ty: String = db.conn().query_row("SELECT ty FROM ext_field WHERE key = 'x.rating'", [], |r| r.get(0)).unwrap();
+    assert_eq!(ty, r#"{"type":"ranged_int","min":0,"max":5}"#);
+
+    let mut values = db.media_detail(1).unwrap().unwrap().values;
+    assert_eq!(values["x.rating"], [ExtValue::Real(4.5)]);
+    whole_ratings(&mut values);
+    assert_eq!(values["x.rating"], [ExtValue::Int(4)]);
+
+    for bad in [ExtValue::Real(4.3), ExtValue::Real(5.5), ExtValue::Real(-0.5), ExtValue::Real(f64::NAN)] {
+        assert!(set(1, bad).is_err());
+    }
+
+    // Selected together: the same rating only when rounded down.
+    assert!(db.common_values(&[1, 2], true).unwrap().mixed.contains(&"x.rating".to_string()));
+    assert_eq!(db.common_values(&[1, 2], false).unwrap().values["x.rating"], [ExtValue::Int(4)]);
+
+    // Searching and sorting follow the setting.
+    let find = |src: &str, half: bool| {
+        let q = vp_query::parse_query(src, &lib.reg).unwrap();
+        let ctx = CompileContext { half_ratings: half, ..Db::compile_context(OCT18, 0) };
+        let mut ids = db.search(&q, &lib.reg, &ctx).unwrap();
+        ids.retain(|id| [1, 2, 3].contains(id));
+        ids
+    };
+    assert_eq!(find("점수(4)", false), [1, 2]);
+    assert_eq!(find("점수(4)", true), [2]);
+    assert_eq!(find("점수(4.5:이상) 그리고 정렬(점수)", true), [1, 3]);
+    assert_eq!(find("점수(4.5:이상)", false), [3]);
+    assert_eq!(find("점수(4:이상) 그리고 정렬(점수)", true), [2, 1, 3]);
+
+    // Folders too, and copies made with the item's properties.
+    db.edit_folder_values(1, "trip", "x.rating", &FolderEdit::Set(vec![ExtValue::Real(2.5)]), true).unwrap();
+    assert_eq!(db.folder_values(1, "trip").unwrap()["x.rating"], [ExtValue::Real(2.5)]);
+    let props = db.item_props(1).unwrap();
+    let v = props.values.iter().find(|v| v.field == "x.rating").unwrap();
+    assert_eq!((v.int, v.real), (Some(2), Some(2.5)));
+}
+
+#[test]
+fn recent_values_newest_first() {
+    let lib = library();
+    let db = &lib.db;
+    let tag = |id: i64, v: &str| db.add_value_many(&[id], "x.tags", &ExtValue::Text(v.into()), "user").unwrap();
+    tag(1, "하나");
+    tag(1, "둘");
+    tag(2, "하나");
+    assert_eq!(db.recent_values("x.tags", 2).unwrap(), ["하나", "둘"]);
 }

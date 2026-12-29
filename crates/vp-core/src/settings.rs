@@ -531,6 +531,52 @@ pub struct AppSettings {
     pub log: LogSettings,
     pub security: SecuritySettings,
     pub pro: ProSettings,
+    pub experimental: ExperimentalSettings,
+}
+
+/// Features to try out (settings › experimental), all off unless turned on. The gestures
+/// are for touch on phones and tablets.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExperimentalSettings {
+    /// Ratings go in halves. The database keeps the rounded-down whole rating next to the
+    /// exact one, so turning this off (or an older build) shows 4.5 as 4 and loses nothing.
+    pub half_ratings: bool,
+    /// Viewer: swiping up and holding there opens an arc of stars to rate with.
+    pub swipe_hold_rating: bool,
+    /// How long the finger rests after the swipe before the arc opens.
+    pub rating_hold_ms: u32,
+    /// Radius of the arc (CSS px).
+    pub rating_arc_px: u32,
+    /// Viewer: holding opens the tag list instead of playing faster (`viewer.hold_ms`).
+    pub hold_tags: bool,
+    /// Recently used tags listed first.
+    pub tag_recent: u32,
+    /// Rows the tag list shows at once; the rest scrolls.
+    pub tag_rows: u32,
+    /// Moving this far sideways (CSS px) decides which side of the finger the list is on.
+    pub tag_side_px: u32,
+    /// Fastest the list scrolls with the finger far above or below it (CSS px per second).
+    pub tag_scroll_px: u32,
+    /// Ask before taking a tag off.
+    pub tag_confirm_remove: bool,
+}
+
+impl Default for ExperimentalSettings {
+    fn default() -> Self {
+        Self {
+            half_ratings: false,
+            swipe_hold_rating: false,
+            rating_hold_ms: 350,
+            rating_arc_px: 110,
+            hold_tags: false,
+            tag_recent: 5,
+            tag_rows: 7,
+            tag_side_px: 24,
+            tag_scroll_px: 360,
+            tag_confirm_remove: true,
+        }
+    }
 }
 
 /// The Pro editor: video projects with several tracks (`project.rs`), and the file browser
@@ -697,6 +743,7 @@ impl Default for AppSettings {
             log: LogSettings::default(),
             security: SecuritySettings::default(),
             pro: ProSettings::default(),
+            experimental: ExperimentalSettings::default(),
         }
     }
 }

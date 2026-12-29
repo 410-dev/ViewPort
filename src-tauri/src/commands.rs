@@ -668,7 +668,8 @@ pub async fn search(
         }
         let scope =
             vp_db::Scope { source_id, folder, recursive: recursive.unwrap_or(false), exclude_sources: offline, exclude_folders: replicas };
-        let (ids, sections) = db.search_sections(&q, &reg, &Db::compile_context(now_ms(), tz_offset_minutes), &scope)?;
+        let ctx = vp_query::CompileContext { half_ratings: half_ratings(), ..Db::compile_context(now_ms(), tz_offset_minutes) };
+        let (ids, sections) = db.search_sections(&q, &reg, &ctx, &scope)?;
         Ok(SearchResult { ids, elapsed_ms: started.elapsed().as_secs_f64() * 1000.0, sections, query_sorted })
     })
     .await
@@ -991,6 +992,11 @@ pub fn cache_stats(state: State<'_, AppState>) -> CmdResult<vp_cache::CacheStats
 
 // ---------------------------------------------------------------- fields and values
 
+/// Whether this device shows ratings in halves; otherwise they read rounded down.
+fn half_ratings() -> bool {
+    recent::cached_app_settings().experimental.half_ratings
+}
+
 #[tauri::command]
 pub async fn list_fields(app: AppHandle) -> CmdResult<Vec<vp_db::FieldInfo>> {
     let ws = workspace(&app.state::<AppState>())?;
@@ -1028,14 +1034,21 @@ pub async fn delete_field(app: AppHandle, key: String) -> CmdResult<()> {
 #[tauri::command]
 pub async fn media_detail(app: AppHandle, id: i64) -> CmdResult<Option<vp_db::MediaDetail>> {
     let ws = workspace(&app.state::<AppState>())?;
-    blocking(move || Ok(ws.read_db.lock().unwrap().media_detail(id)?)).await
+    blocking(move || {
+        let mut d = ws.read_db.lock().unwrap().media_detail(id)?;
+        if let Some(d) = d.as_mut().filter(|_| !half_ratings()) {
+            vp_db::whole_ratings(&mut d.values);
+        }
+        Ok(d)
+    })
+    .await
 }
 
 /// The extension field values every item in `ids` shares (the info panel of a selection).
 #[tauri::command]
 pub async fn common_values(app: AppHandle, ids: Vec<i64>) -> CmdResult<vp_db::CommonValues> {
     let ws = workspace(&app.state::<AppState>())?;
-    blocking(move || Ok(ws.read_db.lock().unwrap().common_values(&ids)?)).await
+    blocking(move || Ok(ws.read_db.lock().unwrap().common_values(&ids, half_ratings())?)).await
 }
 
 #[tauri::command]
@@ -1064,7 +1077,14 @@ pub async fn folder_values(
     path: String,
 ) -> CmdResult<std::collections::BTreeMap<String, Vec<vp_db::ExtValue>>> {
     let ws = workspace(&app.state::<AppState>())?;
-    blocking(move || Ok(ws.read_db.lock().unwrap().folder_values(source_id, &path)?)).await
+    blocking(move || {
+        let mut values = ws.read_db.lock().unwrap().folder_values(source_id, &path)?;
+        if !half_ratings() {
+            vp_db::whole_ratings(&mut values);
+        }
+        Ok(values)
+    })
+    .await
 }
 
 /// Changes a field of a folder; `recursive` also applies it to everything inside
@@ -1098,6 +1118,13 @@ pub async fn suggest_values(app: AppHandle, key: String, prefix: String, limit: 
         Ok(db.suggest_values(&key, &prefix, limit)?)
     })
     .await
+}
+
+/// Values of a multi-valued field (tags), the most recently given first.
+#[tauri::command]
+pub async fn recent_values(app: AppHandle, key: String, limit: u32) -> CmdResult<Vec<String>> {
+    let ws = workspace(&app.state::<AppState>())?;
+    blocking(move || Ok(ws.read_db.lock().unwrap().recent_values(&key, limit as usize)?)).await
 }
 
 /// Words the query editor offers as completions, in the given locale.

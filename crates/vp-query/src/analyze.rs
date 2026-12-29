@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ast::{Call, Expr, ExprKind, Span};
 use crate::error::{ErrorKind, QueryError};
-use crate::fields::{FieldDef, FieldRegistry};
+use crate::fields::{FieldDef, FieldRegistry, FieldType};
 use crate::lang::{self, Op, SortDir};
 use crate::value::{Value, parse_value, type_label};
 
@@ -166,7 +166,8 @@ fn lower_pred(call: &Call, reg: &FieldRegistry) -> Result<Pred> {
     let values = raw_values
         .into_iter()
         .map(|p| {
-            parse_value(ty, &p.text).ok_or_else(|| {
+            let half = || def.halves().then(|| parse_value(FieldType::Real, &p.text)).flatten();
+            parse_value(ty, &p.text).or_else(half).ok_or_else(|| {
                 QueryError::new(
                     ErrorKind::InvalidValue { expected: type_label(ty).into(), text: p.text.clone() },
                     p.span,
@@ -180,7 +181,6 @@ fn lower_pred(call: &Call, reg: &FieldRegistry) -> Result<Pred> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::fields::FieldType;
     use crate::value::DateValue;
 
     pub(crate) fn registry() -> FieldRegistry {
