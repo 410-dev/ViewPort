@@ -14,6 +14,7 @@
   import { tasks } from "../tasks.svelte";
   import { audible, audio } from "../audio.svelte";
   import { FULL, fitCrop, isFull, largestCrop, rotatedSize, towards, turnCrop, type Rect } from "./geometry";
+  import { SteadyFrame } from "./steady.svelte";
   import { follow, mixLen, place, spanAround, ticks, tileStep, type Span } from "./timeline";
 
   /**
@@ -494,7 +495,9 @@
     finger = -1;
     clearTimeout(holdTimer);
     if (zoom) closeZoom();
-    if (pendingSeek !== null && !seeking) seekTo(pendingSeek);
+    if (seeking) return;
+    if (pendingSeek !== null) seekTo(pendingSeek);
+    else steady.rest();
   }
 
   const fracAt = (x: number) => {
@@ -680,8 +683,8 @@
     remove();
   }
 
-  // Seeks are chained: a new one starts when the last has shown its frame, so a drag shows
-  // frames as fast as the device decodes them instead of restarting a seek on every move.
+  // Seeks are chained: a new one starts when the last has shown its frame (`steady`), so a drag
+  // shows frames as fast as the device decodes them instead of restarting a seek on every move.
   // Without live skimming a drag seeks only when it ends.
   const liveScrub = $derived(prefs.app?.viewer.edit_live_scrub ?? true);
   let seeking = false;
@@ -712,13 +715,24 @@
     pendingSeek = null;
     seeking = true;
     seekStarted = performance.now();
+    steady.begin(ms);
     video.currentTime = ms / 1000;
   }
 
-  function onSeeked() {
-    seeking = false;
-    if (pendingSeek !== null && (liveScrub || !scrubbing)) seekTo(pendingSeek);
-  }
+  /** Covers the video while seeking, so frames from before a jump never flash up. */
+  let cover = $state<HTMLCanvasElement | null>(null);
+  const steady = new SteadyFrame(
+    () => cover,
+    () => frameMs,
+    () => {
+      seeking = false;
+      if (pendingSeek !== null && (liveScrub || !scrubbing)) seekTo(pendingSeek);
+      else if (!scrubbing) steady.rest();
+    },
+  );
+  $effect(() => {
+    if (video) return steady.watch(video);
+  });
 
   /** One frame forward or back, on the frame grid of the result. */
   function stepFrame(dir: 1 | -1) {
@@ -1002,10 +1016,22 @@
           style:transform="translate(-50%, -50%) rotate({deg}deg)"
           onloadedmetadata={onMeta}
           ontimeupdate={onTime}
-          onseeked={onSeeked}
-          onplay={() => (playing = true)}
+          onseeked={() => steady.seeked()}
+          onplay={() => {
+            playing = true;
+            if (!seeking) steady.rest();
+          }}
           onpause={() => (playing = false)}
         ></video>
+        <canvas
+          bind:this={cover}
+          class="media"
+          class:off={!steady.covered}
+          aria-hidden="true"
+          style:width="{natW * (box?.k ?? 0)}px"
+          style:height="{natH * (box?.k ?? 0)}px"
+          style:transform="translate(-50%, -50%) rotate({deg}deg)"
+        ></canvas>
       {:else}
         <img
           class="media"
@@ -1375,6 +1401,9 @@
     max-width: none;
     pointer-events: none;
     transition: transform var(--t-med) var(--ease);
+  }
+  .media.off {
+    visibility: hidden;
   }
   .crop {
     position: absolute;
