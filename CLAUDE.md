@@ -87,7 +87,7 @@ Cargo 워크스페이스(`crates/*` + `src-tauri`), edition 2024.
   `people/PeopleView`(인물·캐릭터 그룹, 이름 붙이기·합치기·"이 사람 아님"), `dedup/DedupDialog`(중복 파일 찾기·처리·기록),
   `edit/Editor`(뷰어 안 편집기, 기하 계산은 `edit/geometry.ts`가 `vp_core::edit` 미러). 파일을 덮어쓴 항목은
   `edit/versions.svelte.ts`의 버전이 미디어·썸네일 URL에 붙어 WebView 캐시를 피한다.
-  컷 편집의 탐색은 `edit/steady.svelte.ts`를 거친다: `seeked`는 프레임이 화면에 나왔다는 뜻이 아니므로(옛 프레임이 다시 나오기도 한다)
+  컷 편집과 Pro 미리보기(`ProLayer`, 멈춘 상태에서 훑을 때만)의 탐색은 `edit/steady.svelte.ts`를 거친다: `seeked`는 프레임이 화면에 나왔다는 뜻이 아니므로(옛 프레임이 다시 나오기도 한다)
   `requestVideoFrameCallback`으로 목표 프레임을 확인한 뒤 다음 탐색을 시작하고, 그동안 캔버스가 영상을 덮는다.
 - `pro/`: Pro 편집기(설정 `pro.enabled`가 켜져 있을 때만). `model.ts`(Rust 모델 미러 + 순수 편집 연산), `editor.svelte.ts`(상태, 모든 변경은 `change()`),
   `ProEditorView`(배치) → `ProViewport`/`ProLayer`(미리보기), `ProTimeline`, `ProMedia`, `ProClip`, `ProOutput`, `ProPrefs`, `ProExport`; `ProjectsView`(비디오 프로젝트),

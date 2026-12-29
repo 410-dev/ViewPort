@@ -4,8 +4,10 @@
 </script>
 
 <script lang="ts">
+  import { untrack } from "svelte";
   import { mediaUrl } from "../api";
   import { audible, audio } from "../audio.svelte";
+  import { SteadyFrame } from "../edit/steady.svelte";
   import { prefs } from "../prefs.svelte";
   import type { ProEditor } from "./editor.svelte";
   import { boxOf } from "./layout";
@@ -38,7 +40,23 @@
   }
 
   // Seeks are chained: a new one starts when the last has shown its frame, so scrubbing
-  // shows frames as fast as the device decodes them.
+  // shows frames as fast as the device decodes them. Skimming a picture at rest goes through
+  // `steady`, which waits for the frame itself and covers the video meanwhile. Seeks that keep
+  // time while playing, and those of clips waiting their turn, are over with `seeked`.
+  let cover = $state<HTMLCanvasElement | null>(null);
+  const steady = new SteadyFrame(
+    () => cover,
+    () => ed.frameMs,
+    () => landed(),
+  );
+  /** The seek under way is one of `steady`'s. */
+  let skimming = false;
+  // Only when the element changes: `asset` is a new object each time the playhead moves, and
+  // watching anew drops the seek under way.
+  const isVideo = $derived(asset.kind === "video");
+  $effect(() => {
+    if (el && isVideo) return steady.watch(el as HTMLVideoElement);
+  });
   let seeking = false;
   let seekAt = 0;
   let want: number | null = null;
@@ -78,12 +96,20 @@
     if (Math.abs(el.currentTime * 1000 - ms) < 1) return;
     seeking = true;
     seekAt = performance.now();
+    skimming = active && !ed.playing && isVideo;
+    // Untracked: the cover going up or down is no reason for the effect below to seek again.
+    if (skimming) untrack(() => steady.begin(ms));
     el.currentTime = ms / 1000;
   }
   function onSeeked() {
+    if (skimming) steady.seeked();
+    else landed();
+  }
+  function landed() {
     seeking = false;
     judgeFrom = 0;
     if (want !== null) seekTo(want);
+    if (!seeking) steady.rest();
     ready();
   }
   /** The clock waits for a layer that should be playing but has nothing to show. */
@@ -175,10 +201,21 @@
           style:transform="translate(-50%, -50%) rotate({clip.turn_deg}deg)"
           onloadedmetadata={(e) => ((natW = e.currentTarget.videoWidth), (natH = e.currentTarget.videoHeight))}
           onseeked={onSeeked}
+          onplay={() => !seeking && steady.rest()}
           oncanplay={ready}
           onwaiting={ready}
           onerror={ready}
         ></video>
+        <canvas
+          bind:this={cover}
+          class:off={!steady.covered}
+          aria-hidden="true"
+          style:width="{(box?.iw ?? 0) * k}px"
+          style:height="{(box?.ih ?? 0) * k}px"
+          style:left="{(box?.ix ?? 0) * k}px"
+          style:top="{(box?.iy ?? 0) * k}px"
+          style:transform="translate(-50%, -50%) rotate({clip.turn_deg}deg)"
+        ></canvas>
       {:else}
         <img
           src={mediaUrl(ref, PREVIEW_PX)}
@@ -223,7 +260,11 @@
   .layer.shown {
     visibility: visible;
   }
+  .layer canvas.off {
+    visibility: hidden;
+  }
   .layer video,
+  .layer canvas,
   .layer img {
     position: absolute;
     max-width: none;

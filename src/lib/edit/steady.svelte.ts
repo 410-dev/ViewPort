@@ -115,6 +115,8 @@ export class SteadyFrame {
     if (c.width !== w || c.height !== h) [c.width, c.height] = [w, h];
     const ctx = c.getContext("2d");
     if (!ctx) return false;
+    // Videos may be see-through.
+    ctx.clearRect(0, 0, w, h);
     ctx.drawImage(v, 0, 0, w, h);
     return true;
   }
