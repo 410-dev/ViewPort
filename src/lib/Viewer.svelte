@@ -142,6 +142,24 @@
   });
 
   const mode = $derived(settings.playback.fallback_mode);
+  /** Videos seen playing here, whatever the check said (it cannot open files in shards or on
+   *  network shares by itself on phones, and is careful about formats it does not know). */
+  const seenPlaying = new SvelteSet<number>();
+  /** A doubtful video first gets this long to show that it plays. */
+  const DOUBT_MS = 1500;
+  let doubted = $state<number | null>(null);
+  $effect(() => {
+    const current = id;
+    const timer = setTimeout(() => (doubted = current), DOUBT_MS);
+    return () => clearTimeout(timer);
+  });
+  function notePlaying(v: HTMLVideoElement) {
+    if (brief?.compatible !== false || cur?.kind !== "video" || seenPlaying.has(id) || v.seeking || v.currentTime <= 0) return;
+    if (!v.getVideoPlaybackQuality().totalVideoFrames) return;
+    // Where it could be converted, a picture without its sound is still worth the offer.
+    if (hasFfmpeg && !((v as { webkitAudioDecodedByteCount?: number }).webkitAudioDecodedByteCount ?? 1)) return;
+    seenPlaying.add(id);
+  }
   const showBanner = $derived(
     !!brief &&
       brief.kind === "video" &&
@@ -151,7 +169,7 @@
       !dismissed.has(brief.id) &&
       !converting[brief.id] &&
       settings.playback.suggest_conversion &&
-      (brief.compatible === false || error),
+      (error || (brief.compatible === false && doubted === brief.id && !seenPlaying.has(brief.id))),
   );
 
   function convert(id: number) {
@@ -1597,7 +1615,10 @@
               onplay={() => (paused = false)}
               onpause={() => (paused = true)}
               oncanplay={(e) => (paused = e.currentTarget.paused)}
-              ontimeupdate={onTime}
+              ontimeupdate={(e) => {
+                notePlaying(e.currentTarget);
+                onTime();
+              }}
               onloadeddata={() => loadDone(`m:${s.id}`)}
               onerror={(e) => {
                 // A format the WebView cannot decode will not decode on a retry either.
@@ -1665,15 +1686,14 @@
       <button class="btn sm" onclick={() => api.cancelConvert(brief!.id)}>{t("common.cancel")}</button>
     </div>
   {:else if showBanner && brief}
-    <div class="banner" role="alert" transition:pop={{ base: "translateX(-50%)" }} onpointerdown={(e) => e.stopPropagation()} onpointerup={(e) => e.stopPropagation()}>
-      {#if hasFfmpeg}
-        <span>{t("viewer.mayNotPlay")}</span>
-        <button class="btn sm primary" onclick={() => convert(brief!.id)}>{t("viewer.convert")}</button>
-      {:else}
-        <span>{canProbe ? t("viewer.unplayableHere") : t("viewer.needFfmpeg")}</span>
-      {/if}
-      <button class="btn sm" onclick={() => ignoreFile(brief!.id)}>{t("viewer.ignore")}</button>
-      <button class="icon-btn sm" aria-label={t("common.close")} onclick={() => (dismissed = new Set([...dismissed, brief!.id]))}><Icon name="x" size={13} /></button>
+    <div class="banner ask" role="alert" transition:pop={{ base: "translateX(-50%)" }} onpointerdown={(e) => e.stopPropagation()} onpointerup={(e) => e.stopPropagation()}>
+      <Icon name="alert" size={16} />
+      <span class="msg">{hasFfmpeg ? t("viewer.mayNotPlay") : canProbe ? t("viewer.unplayableHere") : t("viewer.needFfmpeg")}</span>
+      <span class="acts">
+        <button class="btn sm" onclick={() => ignoreFile(brief!.id)}>{t("viewer.ignore")}</button>
+        {#if hasFfmpeg}<button class="btn sm primary" onclick={() => convert(brief!.id)}>{t("viewer.convert")}</button>{/if}
+      </span>
+      <button class="icon-btn sm x" aria-label={t("common.close")} onclick={() => (dismissed = new Set([...dismissed, brief!.id]))}><Icon name="x" size={14} /></button>
     </div>
   {/if}
   {#if favFlash !== null}
@@ -2088,12 +2108,14 @@
     z-index: 3;
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
     gap: 10px;
+    /* Its own width: from `left: 50%` it would otherwise only get half the screen. */
+    width: max-content;
     max-width: calc(100% - 32px);
     min-height: 44px;
     padding: 6px 8px 6px 18px;
-    border-radius: var(--radius-pill);
+    /* Half the height of one line: a pill, and still a tidy box with more. */
+    border-radius: 22px;
     background: rgb(23 25 31 / 0.92);
     backdrop-filter: blur(10px);
     border: 1px solid var(--border);
@@ -2101,6 +2123,51 @@
   }
   .banner .bar {
     width: 120px;
+    min-width: 40px;
+  }
+  .banner > span:not(.spinner, .bar) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .banner > :global(svg),
+  .banner .btn {
+    flex-shrink: 0;
+  }
+  .ask > :global(svg) {
+    color: var(--warn, #e3b35b);
+  }
+  .acts {
+    display: flex;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  /* Phones: what it says beside the close button, what to do about it under that. */
+  @media (max-width: 640px) {
+    .banner.ask {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: 8px 10px;
+      width: min(420px, calc(100% - 32px));
+      padding: 10px 10px 12px 16px;
+      line-height: 1.45;
+    }
+    .ask .x {
+      grid-area: 1 / 3;
+    }
+    .ask .acts {
+      grid-area: 2 / 1 / 3 / 4;
+      padding-right: 6px;
+    }
+    .ask .acts .btn {
+      flex: 1 1 0;
+      min-width: 0;
+      height: auto;
+      min-height: 36px;
+      white-space: normal;
+    }
+    .ask .acts .btn.primary {
+      flex: 0 0 auto;
+    }
   }
   .banner.notice {
     padding-right: 18px;
