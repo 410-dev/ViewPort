@@ -264,9 +264,8 @@
       {/each}
       <span class="line"></span>
       <button class="tool" class:on={split} onclick={toggleSplit} title={t("pro.split")} aria-label={t("pro.split")} aria-pressed={split}><Icon name={beside ? "split2v" : "split2"} size={20} /></button>
-      {#if split && panes.length === 2}
-        <button class="tool" onclick={swap} title={t("pro.swap")} aria-label={t("pro.swap")} transition:pop><Icon name="swap" size={18} /></button>
-      {/if}
+      <!-- Always there, so that splitting does not move the tabs. -->
+      <button class="tool" disabled={panes.length < 2} onclick={swap} title={t("pro.swap")} aria-label={t("pro.swap")}><Icon name="swap" size={18} /></button>
     </nav>
   {:else}
     <header class="head">{@render head()}</header>
@@ -488,6 +487,9 @@
   }
   .tabs .tool {
     width: 38px;
+  }
+  .tabs .tool:disabled {
+    color: var(--faint);
   }
   .line {
     width: 1px;
