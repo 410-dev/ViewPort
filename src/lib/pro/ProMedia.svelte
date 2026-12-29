@@ -54,7 +54,9 @@
   let seq = 0;
   $effect(() => {
     const [q, source] = [full, last.source];
-    const timer = setTimeout(() => untrack(() => search(q, source)), ids.length ? 250 : 0);
+    // Typing waits a moment; the first listing does not. (Only the query is followed here:
+    // following the results would search again and again.)
+    const timer = setTimeout(() => untrack(() => search(q, source)), untrack(() => ids.length) ? 250 : 0);
     return () => clearTimeout(timer);
   });
   async function search(q: string, source: number | null) {
