@@ -6,7 +6,7 @@ import type { TransitionConfig } from "svelte/transition";
  * Dialogs and menus already animate in with CSS (`vp-pop`), so they take these as `out:`;
  * overlays without a CSS entrance use them as `transition:`.
  */
-function token(name: string, fallback: number): number {
+export function token(name: string, fallback: number): number {
   if (typeof document === "undefined") return fallback;
   return ms(getComputedStyle(document.documentElement).getPropertyValue(name)) ?? fallback;
 }

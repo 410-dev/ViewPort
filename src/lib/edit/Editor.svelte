@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte";
-  import { api, asCmdError, type EditSpec, type KeyBindings, type LoopSegment, type MediaBrief, type SaveMode } from "../api";
+  import { flushSync, onDestroy, untrack } from "svelte";
+  import { api, asCmdError, frameUrl, type EditSpec, type KeyBindings, type LoopSegment, type MediaBrief, type SaveMode } from "../api";
   import { t } from "../i18n.svelte";
   import { done } from "../toast.svelte";
   import Icon from "../ui/Icon.svelte";
-  import { fade, pop } from "../ui/motion";
+  import { fade, pop, reduced, token } from "../ui/motion";
   import { dismiss } from "../ui/dismiss";
   import { onBack } from "../back.svelte";
   import { prefs } from "../prefs.svelte";
@@ -12,6 +12,7 @@
   import { tasks } from "../tasks.svelte";
   import { audible, audio } from "../audio.svelte";
   import { FULL, fitCrop, isFull, largestCrop, rotatedSize, towards, turnCrop, type Rect } from "./geometry";
+  import { follow, mixLen, place, spanAround, ticks, tileStep, type Span } from "./timeline";
 
   /**
    * Edits the item shown in a viewer pane: crop and rotation (pictures and videos), cut and
@@ -425,31 +426,253 @@
     } else video.pause();
   }
 
+  // ---- the timeline: the whole result, or the part around the finger while it is held
   let track = $state<HTMLElement | null>(null);
-  let scrubbing = false;
+  let trackW = $state(0);
+  /** The part shown while zoomed in; null: everything. */
+  let zoom = $state<Span | null>(null);
+  const view = $derived<Span>(zoom ?? { from: 0, len: total });
+  /** The zoom is opening or closing. */
+  let zooming = $state(false);
+  const conf = $derived(prefs.app?.viewer);
+  const zoomMs = $derived((conf?.edit_zoom_secs ?? 20) * 1000);
 
-  function posAt(e: PointerEvent): number {
-    const r = track!.getBoundingClientRect();
-    return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total;
-  }
+  /** Labels of the ruler are at least this far apart (CSS px: room for "1:02:30"). */
+  const LABEL_PX = 54;
+  const ruler = $derived(tab === "trim" ? ticks(view, trackW, LABEL_PX) : []);
+
+  let scrubbing = false;
+  /** The finger dragging the playhead; others on the track are ignored. */
+  let finger = -1;
+  /** Where that finger is, and where the playhead takes it to be (trembling left out). */
+  let rawX = 0;
+  let heldX = 0;
+  let slack = 0;
+  /** Where the finger came to rest, for the hold that zooms in. */
+  let restX = 0;
+  let holdTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Position the zoom opened at while the finger is still in an end area: that alone
+   * must not scroll, only moving on towards the end. */
+  let edgeFrom: number | null = null;
+  let viewRaf = 0;
 
   function startScrub(e: PointerEvent) {
     e.preventDefault();
+    if (scrubbing || !track) return;
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     scrubbing = true;
+    finger = e.pointerId;
+    slack = e.pointerType === "mouse" ? 0 : (conf?.edit_jitter_px ?? 1.5);
+    rawX = heldX = e.clientX;
+    settling = false;
     video?.pause();
-    moveScrub(e);
+    // Closing from the last hold: this press is on the whole timeline again.
+    stopView();
+    zoom = null;
+    toFinger();
+    rest();
   }
 
   function moveScrub(e: PointerEvent) {
-    if (!scrubbing || !track) return;
-    seekPos(posAt(e));
+    if (!scrubbing || e.pointerId !== finger) return;
+    rawX = e.clientX;
+    const x = follow(heldX, rawX, slack);
+    if (x === heldX) return;
+    heldX = x;
+    toFinger();
+    if (!zoom && Math.abs(heldX - restX) > slack * 2) rest();
   }
 
-  function endScrub() {
-    if (!scrubbing) return;
+  function endScrub(e: PointerEvent) {
+    if (!scrubbing || e.pointerId !== finger) return;
     scrubbing = false;
+    finger = -1;
+    clearTimeout(holdTimer);
+    if (zoom) closeZoom();
     if (pendingSeek !== null && !seeking) seekTo(pendingSeek);
+  }
+
+  const fracAt = (x: number) => {
+    const r = track!.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (x - r.left) / r.width));
+  };
+
+  /** The playhead to where the finger is on the part shown. */
+  function toFinger() {
+    if (!track) return;
+    const p = view.from + fracAt(heldX) * view.len;
+    if (p !== pos) seekPos(p);
+  }
+
+  /** The finger rests here from now on; staying zooms in. */
+  function rest() {
+    restX = heldX;
+    clearTimeout(holdTimer);
+    if (zoomMs > 0 && total > zoomMs) holdTimer = setTimeout(openZoom, conf?.edit_zoom_hold_ms ?? 400);
+  }
+
+  function stopView() {
+    cancelAnimationFrame(viewRaf);
+    zooming = false;
+  }
+
+  /** Runs `step` with 0..1 over the usual motion time, then `end`. */
+  function animateView(step: (k: number) => void, end: () => void) {
+    stopView();
+    const ms = reduced() ? 0 : token("--t-pop", 220);
+    const t0 = performance.now();
+    zooming = true;
+    const frame = (now: number) => {
+      const k = ms > 0 ? Math.max(0, Math.min(1, (now - t0) / ms)) : 1;
+      step(1 - (1 - k) ** 3);
+      if (k < 1) viewRaf = requestAnimationFrame(frame);
+      else {
+        zooming = false;
+        end();
+      }
+    };
+    viewRaf = requestAnimationFrame(frame);
+  }
+
+  function openZoom() {
+    if (!scrubbing || !track || total <= zoomMs) return;
+    const [at, frac, x, whole] = [pos, fracAt(heldX), heldX, total];
+    const edge = conf?.edit_zoom_edge_px ?? 28;
+    edgeFrom = edgeDepth(rawX, edge) !== 0 ? rawX : null;
+    animateView(
+      (k) => {
+        // The moment under the finger stays under it.
+        zoom = spanAround(at, frac, mixLen(whole, zoomMs, k), whole);
+        if (heldX !== x) toFinger();
+      },
+      () => scrollEdges(),
+    );
+  }
+
+  /** Back to the whole timeline, the playhead sliding to its place there. */
+  function closeZoom() {
+    if (!zoom) return;
+    const [from, whole, at] = [zoom.len, total, pos];
+    const f0 = (at - zoom.from) / zoom.len;
+    const f1 = whole > 0 ? at / whole : 0;
+    animateView(
+      (k) => (zoom = spanAround(at, f0 + (f1 - f0) * k, mixLen(from, whole, k), whole)),
+      () => (zoom = null),
+    );
+  }
+
+  /** How deep `x` is in the area at the left (-1..0) or right (0..1) end of the track. */
+  function edgeDepth(x: number, edge: number): number {
+    if (!track || edge <= 0) return 0;
+    const r = track.getBoundingClientRect();
+    if (x < r.left + edge) return -Math.min(1, (r.left + edge - x) / edge);
+    if (x > r.right - edge) return Math.min(1, (x - r.right + edge) / edge);
+    return 0;
+  }
+
+  /** While zoomed in, a finger at an end of the track moves the part shown that way. */
+  function scrollEdges() {
+    let last = performance.now();
+    const frame = (now: number) => {
+      if (!scrubbing || !zoom) return;
+      viewRaf = requestAnimationFrame(frame);
+      const dt = Math.min(100, now - last) / 1000;
+      last = now;
+      const depth = edgeDepth(rawX, conf?.edit_zoom_edge_px ?? 28);
+      if (depth === 0) edgeFrom = null;
+      else if (edgeFrom !== null && (rawX - edgeFrom) * Math.sign(depth) > slack * 2) edgeFrom = null;
+      if (depth === 0 || edgeFrom !== null) return;
+      const by = Math.sign(depth) * depth * depth * (conf?.edit_zoom_scroll ?? 1) * zoom.len * dt;
+      const from = Math.max(0, Math.min(total - zoom.len, zoom.from + by));
+      if (from === zoom.from) return;
+      zoom = { from, len: zoom.len };
+      toFinger();
+    };
+    viewRaf = requestAnimationFrame(frame);
+  }
+
+  // The result got shorter under an open zoom (undo by key, another finger on a button).
+  $effect(() => {
+    if (total > 0)
+      untrack(() => {
+        if (!zoom || zoom.from + zoom.len <= total + 1) return;
+        stopView();
+        zoom = null;
+      });
+  });
+
+  onDestroy(() => {
+    clearTimeout(holdTimer);
+    clearTimeout(settleTimer);
+    cancelAnimationFrame(viewRaf);
+  });
+
+  // ---- pictures on the timeline (optional: they cost reading and decoding)
+  const thumbs = $derived(conf?.edit_timeline_thumbs ?? false);
+  /** Narrowest a picture gets (CSS px); it fills its tile, cropped. */
+  const TILE_PX = 40;
+  /** Video per picture. Kept while the zoom moves, so no pictures load just to pass by;
+   * closing goes back to the whole timeline's at once. */
+  let step = $state(0);
+  $effect(() => {
+    if (!thumbs || total <= 0) return;
+    const len = zooming ? (scrubbing ? null : total) : view.len;
+    if (len !== null) step = tileStep(len, trackW, TILE_PX);
+  });
+  interface Tile {
+    key: string;
+    at: number;
+    left: number;
+    width: number;
+  }
+  /** The pictures of block `i` in the part shown: on a grid of the original's time, so they
+   * stay the same however the blocks are cut. */
+  function tilesOf(i: number): Tile[] {
+    const x = blocks[i];
+    const out: Tile[] = [];
+    if (!thumbs || step <= 0 || tab !== "trim") return out;
+    const a = Math.max(x.a, x.a + view.from - offsets[i]);
+    const b = Math.min(x.b, x.a + view.from + view.len - offsets[i]);
+    for (let k = Math.floor(a / step); k * step < b; k++) {
+      const from = Math.max(k * step, x.a);
+      const box = place(offsets[i] + from - x.a, Math.min((k + 1) * step, x.b) - from, view);
+      if (box) out.push({ key: `${x.key}-${k * step}-${step}`, at: Math.min((k + 0.5) * step, duration - 1), ...box });
+    }
+    return out;
+  }
+  const tiles = $derived(blocks.flatMap((_, i) => tilesOf(i)));
+
+  // ---- removing blocks: they drop off the timeline, then the rest closes up
+  interface Ghost {
+    key: number;
+    on: boolean;
+    left: number;
+    width: number;
+    tiles: Tile[];
+  }
+  let ghosts = $state<Ghost[]>([]);
+  let settling = $state(false);
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Runs `remove`, which drops the blocks `gone` picks, showing them fall. */
+  function dropBlocks(gone: (i: number) => boolean, remove: () => void) {
+    if (!reduced() && track && !zoom) {
+      // What is on screen now is where the rest starts closing up from (a split just made
+      // has to be there first).
+      settling = false;
+      flushSync();
+      const falling = blocks.flatMap((x, i) => {
+        const box = gone(i) ? place(offsets[i], x.b - x.a, view) : null;
+        return box ? [{ key: nextKey++, on: i === sel, ...box, tiles: tilesOf(i) }] : [];
+      });
+      void track.offsetWidth;
+      ghosts = [...ghosts, ...falling];
+      settling = true;
+      clearTimeout(settleTimer);
+      // The transitions below: a wait of 0.8 and a run of 1.4 times the usual motion.
+      settleTimer = setTimeout(() => (settling = false), token("--t-pop", 220) * 2.3);
+    }
+    remove();
   }
 
   // Seeks are chained: a new one starts when the last has shown its frame, so a drag shows
@@ -540,9 +763,14 @@
     video?.pause();
     const i = sel;
     const start = offsets[i];
-    blocks = blocks.filter((_, j) => j !== i);
-    // The neighbours join: the next block now starts where the deleted one did.
-    seekPos(i < blocks.length ? start : offsets[blocks.length - 1]);
+    dropBlocks(
+      (j) => j === i,
+      () => {
+        blocks = blocks.filter((_, j) => j !== i);
+        // The neighbours join: the next block now starts where the deleted one did.
+        seekPos(i < blocks.length ? start : offsets[blocks.length - 1]);
+      },
+    );
   }
 
   function moveBlock(dir: 1 | -1) {
@@ -564,8 +792,13 @@
     if (splitAt !== null) split();
     const i = blockAt(pos);
     if (i === 0) return;
-    blocks = blocks.slice(i);
-    seekPos(0);
+    dropBlocks(
+      (j) => j < i,
+      () => {
+        blocks = blocks.slice(i);
+        seekPos(0);
+      },
+    );
   }
 
   /** Drops the playhead's frame and everything after it ("end here"). */
@@ -574,8 +807,13 @@
     if (splitAt !== null) split();
     const i = blockAt(pos);
     if (i === 0) return;
-    blocks = blocks.slice(0, i);
-    seekPos(total - frameMs / 2);
+    dropBlocks(
+      (j) => j >= i,
+      () => {
+        blocks = blocks.slice(0, i);
+        seekPos(total - frameMs / 2);
+      },
+    );
   }
 
   function fmt(ms: number) {
@@ -667,6 +905,18 @@
 </script>
 
 <svelte:window onkeydown={onKey} />
+
+{#snippet tile(p: Tile)}
+  <img
+    class="tile"
+    src={frameUrl(brief.id, p.at)}
+    alt=""
+    draggable="false"
+    style:left="{p.left}%"
+    style:width="{p.width}%"
+    onload={(e) => ((e.currentTarget as HTMLElement).style.opacity = "1")}
+  />
+{/snippet}
 
 <div
   class="editor"
@@ -796,29 +1046,59 @@
           <span class="mid">{fmt(pos)}</span>
           <span>{fmt(total)}</span>
         </div>
-        <div
-          class="track"
-          bind:this={track}
-          role="presentation"
-          onpointerdown={startScrub}
-          onpointermove={moveScrub}
-          onpointerup={endScrub}
-          onpointercancel={endScrub}
-        >
-          {#if total > 0}
-            {#each blocks as x, i (x.key)}
-              <span
-                class="block"
-                class:on={i === sel}
-                style:left="{(offsets[i] / total) * 100}%"
-                style:width="{((x.b - x.a) / total) * 100}%"
-              ></span>
+        <div class="timeline" class:settling>
+          <div class="ruler" aria-hidden="true">
+            {#each ruler as k (k.at)}
+              <span class="tick" class:major={k.label !== null} style:left="{k.left}%">{#if k.label !== null}<i class="tabular">{k.label}</i>{/if}</span>
             {/each}
-            {#each lanePieces as p (p.key)}
-              <span class="lane" class:auto={p.auto} style:top="{laneUnit * (1 + 3 * p.lane)}%" style:height="{laneUnit * 2}%" style:left="{(p.from / total) * 100}%" style:width="{(p.len / total) * 100}%"></span>
-            {/each}
-            <span class="head" style:left="{(pos / total) * 100}%"></span>
-          {/if}
+          </div>
+          <div
+            class="track"
+            class:zoomed={zoom !== null}
+            bind:this={track}
+            bind:clientWidth={trackW}
+            role="presentation"
+            onpointerdown={startScrub}
+            onpointermove={moveScrub}
+            onpointerup={endScrub}
+            onpointercancel={endScrub}
+            onlostpointercapture={endScrub}
+          >
+            {#if total > 0}
+              <div class="strip">
+                {#each tiles as p (p.key)}
+                  {@render tile(p)}
+                {/each}
+                {#each blocks as x, i (x.key)}
+                  {@const at = place(offsets[i], x.b - x.a, view)}
+                  {#if at}
+                    <span class="block" class:on={i === sel} style:left="{at.left}%" style:width="{at.width}%"></span>
+                  {/if}
+                {/each}
+                {#each lanePieces as p (p.key)}
+                  {@const at = place(p.from, p.len, view)}
+                  {#if at}
+                    <span class="lane" class:auto={p.auto} style:top="{laneUnit * (1 + 3 * p.lane)}%" style:height="{laneUnit * 2}%" style:left="{at.left}%" style:width="{at.width}%"></span>
+                  {/if}
+                {/each}
+              </div>
+              {#each ghosts as g (g.key)}
+                <span class="ghost" style:left="{g.left}%" style:width="{g.width}%" onanimationend={() => (ghosts = ghosts.filter((x) => x.key !== g.key))}>
+                  {#each g.tiles as p (p.key)}
+                    {@render tile({ ...p, left: ((p.left - g.left) / g.width) * 100, width: (p.width / g.width) * 100 })}
+                  {/each}
+                  <span class="block" class:on={g.on} style:left="0" style:width="100%"></span>
+                </span>
+              {/each}
+              <span class="head" style:left="{((pos - view.from) / view.len) * 100}%"></span>
+            {/if}
+          </div>
+          <!-- Which part of the whole the timeline shows: all of it, or less while zoomed in. -->
+          <div class="overview" aria-hidden="true">
+            {#if total > 0}
+              <span style:left="{(view.from / total) * 100}%" style:width="{(view.len / total) * 100}%"></span>
+            {/if}
+          </div>
         </div>
         <!-- Two rows: moving the playhead, then changing the blocks. -->
         <div class="row tools-row transport">
@@ -1167,9 +1447,9 @@
     gap: 10px;
     min-height: 108px;
   }
-  /* The cut tab is the tallest of a video's tabs: times, track and two rows of buttons. */
+  /* The cut tab is the tallest of a video's tabs: times, timeline and two rows of buttons. */
   .tools.video .panel {
-    min-height: 166px;
+    min-height: 196px;
   }
   .row {
     display: flex;
@@ -1321,14 +1601,105 @@
     color: var(--fg);
     font-weight: 600;
   }
-  /* Far enough from the screen edges that dragging a grip is not the system back gesture. */
+  /* Far enough from the screen edges that dragging the playhead is not the system back gesture. */
+  .timeline {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0 28px;
+  }
+  .ruler {
+    position: relative;
+    height: 16px;
+    pointer-events: none;
+  }
+  .tick {
+    position: absolute;
+    bottom: 0;
+    width: 1px;
+    height: 3px;
+    background: rgb(255 255 255 / 0.22);
+  }
+  .tick.major {
+    height: 5px;
+    background: rgb(255 255 255 / 0.5);
+  }
+  .tick i {
+    position: absolute;
+    bottom: 5px;
+    left: 0;
+    transform: translateX(-50%);
+    font-size: 9px;
+    font-style: normal;
+    line-height: 1.1;
+    color: var(--fg-2);
+    white-space: nowrap;
+  }
   .track {
     position: relative;
     height: 40px;
-    margin: 0 28px;
     border-radius: 8px;
     background: rgb(255 255 255 / 0.06);
     touch-action: none;
+  }
+  .strip {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: 8px;
+    pointer-events: none;
+  }
+  .tile {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0;
+    transition: opacity var(--t-med) var(--ease);
+    pointer-events: none;
+  }
+  .overview {
+    position: relative;
+    height: 4px;
+    margin-top: 2px;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.16);
+    overflow: hidden;
+  }
+  .overview span {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    min-width: 6px;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+  /* Removed blocks fall off while the rest waits, then closes up (see dropBlocks). */
+  .ghost {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 2;
+    overflow: hidden;
+    border-radius: 6px;
+    pointer-events: none;
+    animation: drop calc(var(--t-pop) * 1.8) cubic-bezier(0.5, 0, 0.8, 0.5) forwards;
+  }
+  @keyframes drop {
+    20% {
+      transform: translateY(3px);
+      opacity: 1;
+    }
+    100% {
+      transform: translateY(72px);
+      opacity: 0;
+    }
+  }
+  .settling .strip > *,
+  .settling .head {
+    transition:
+      left calc(var(--t-pop) * 1.4) var(--ease) calc(var(--t-pop) * 0.8),
+      width calc(var(--t-pop) * 1.4) var(--ease) calc(var(--t-pop) * 0.8);
   }
   .lane {
     position: absolute;
@@ -1370,8 +1741,8 @@
     gap: 6px;
     justify-content: flex-start;
   }
-  /* The playhead buttons stay on one line; on a narrow screen the result length moves
-     to a line of its own under them, at the right. */
+  /* The playhead buttons stay on one line; on a narrow screen the result length has a line
+     of its own under them, at the right (always, or the timeline would jump as it shortens). */
   .transport {
     flex-wrap: wrap;
     row-gap: 4px;
@@ -1477,6 +1848,15 @@
     }
     .pill {
       padding: 0 11px;
+    }
+  }
+  @media (max-width: 460px) {
+    .transport .note {
+      flex-basis: 100%;
+      text-align: right;
+    }
+    .tools.video .panel {
+      min-height: 220px;
     }
   }
   @media (max-width: 380px) {

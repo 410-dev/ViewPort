@@ -448,6 +448,13 @@ export interface AppSettings {
     edit_undo_steps: number;
     edit_seek_back_secs: number;
     edit_seek_secs: number;
+    edit_zoom_secs: number;
+    edit_zoom_hold_ms: number;
+    edit_zoom_edge_px: number;
+    edit_zoom_scroll: number;
+    edit_jitter_px: number;
+    edit_timeline_thumbs: boolean;
+    edit_thumb_px: number;
   };
   ml: {
     runtime_path: string;
@@ -1038,6 +1045,11 @@ const edited = (id: number) => {
 export const thumbUrl = (id: number) => {
   const e = edited(id);
   return convertFileSrc(String(id), "vpthumb") + (e ? `?${e}` : "");
+};
+/** A small picture of video `id` near `ms`, for the cut timeline (`thumbs.rs`). */
+export const frameUrl = (id: number, ms: number) => {
+  const e = edited(id);
+  return convertFileSrc(`frame-${id}-${Math.round(ms)}`, "vpthumb") + (e ? `?${e}` : "");
 };
 /** A face picture of the people view (`thumbs.rs`). */
 export const faceUrl = (id: number) => convertFileSrc(`face-${id}`, "vpthumb");

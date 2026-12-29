@@ -148,6 +148,7 @@ export const SECTIONS: Section[] = [
           { kind: "toggle", ...app({ path: "ui.reduce_motion", label: "set.reduceMotion" }) },
           { kind: "number", ...app({ path: "ui.toast_ms", label: "set.toastMs", help: "set.toastMs.help" }), min: 500, step: 500, unit: "ms" },
           { kind: "number", ...app({ path: "ui.toast_max", label: "set.toastMax" }), min: 1, max: 10, step: 1 },
+          { kind: "toggle", ...app({ path: "viewer.edit_timeline_thumbs", label: "set.timelineThumbs", help: "set.timelineThumbs.help" }) },
         ],
       },
       {
@@ -391,6 +392,18 @@ export const SECTIONS: Section[] = [
           { kind: "number", ...app({ path: "viewer.edit_undo_steps", label: "set.editUndoSteps" }), min: 1, max: 10000, step: 10 },
           { kind: "number", ...app({ path: "viewer.edit_seek_back_secs", label: "set.editSeekBack" }), min: 0.5, max: 60, step: 0.5, unit: "s" },
           { kind: "number", ...app({ path: "viewer.edit_seek_secs", label: "set.editSeek" }), min: 0.5, max: 60, step: 0.5, unit: "s" },
+        ],
+      },
+      {
+        title: "set.timeline",
+        note: "set.timeline.note",
+        fields: [
+          { kind: "number", ...app({ path: "viewer.edit_zoom_secs", label: "set.editZoomSecs", help: "set.editZoomSecs.help" }), min: 0, max: 600, step: 1, unit: "s" },
+          { kind: "number", ...app({ path: "viewer.edit_zoom_hold_ms", label: "set.editZoomHold", help: "set.editZoomHold.help" }), min: 100, max: 3000, step: 50, unit: "ms" },
+          { kind: "number", ...app({ path: "viewer.edit_zoom_scroll", label: "set.editZoomScroll", help: "set.editZoomScroll.help" }), min: 0.1, max: 10, step: 0.1, unit: "×" },
+          { kind: "number", ...app({ path: "viewer.edit_zoom_edge_px", label: "set.editZoomEdge" }), min: 0, max: 120, step: 1, unit: "px" },
+          { kind: "number", ...app({ path: "viewer.edit_jitter_px", label: "set.editJitter", help: "set.editJitter.help" }), min: 0, max: 10, step: 0.5, unit: "px" },
+          { kind: "number", ...app({ path: "viewer.edit_thumb_px", label: "set.editThumbPx" }), min: 64, max: 512, step: 32, unit: "px" },
         ],
       },
       {

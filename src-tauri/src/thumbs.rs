@@ -4,6 +4,7 @@
 //! `http://vpthumb.localhost/<media id>`). Missing thumbnails are generated on demand,
 //! so what the user is looking at is always served first; a background job fills in
 //! the rest after a scan. Both share one permit pool sized by `thumbnails.workers`.
+//! `frame-<media id>-<ms>` is a picture of a video at that time (the cut timeline), never stored.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -21,6 +22,12 @@ fn status(code: StatusCode) -> Response<Vec<u8>> {
     Response::builder().status(code).body(Vec::new()).unwrap()
 }
 
+/// `frame-<media id>-<ms>`.
+fn parse_frame(path: &str) -> Option<(i64, i64)> {
+    let (id, at) = path.strip_prefix("frame-")?.split_once('-')?;
+    Some((id.parse().ok()?, at.parse().ok().filter(|ms| *ms >= 0)?))
+}
+
 pub fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, request: tauri::http::Request<Vec<u8>>, responder: UriSchemeResponder) {
     let app = ctx.app_handle().clone();
     let path = request.uri().path().trim_start_matches('/').to_string();
@@ -30,6 +37,34 @@ pub fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, request: tauri::http::Re
             let ws = app.state::<AppState>().workspace.read().unwrap().clone();
             let Some(ws) = ws else { return responder.respond(status(StatusCode::SERVICE_UNAVAILABLE)) };
             let result = tauri::async_runtime::spawn_blocking(move || crate::ml::face_crop(&ws, face)).await;
+            responder.respond(match result {
+                Ok(Ok(Some(data))) => Response::builder()
+                    .header(header::CONTENT_TYPE, "image/jpeg")
+                    .header(header::CACHE_CONTROL, "max-age=3600")
+                    .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                    .body(data)
+                    .unwrap(),
+                Ok(Ok(None)) => status(StatusCode::NOT_FOUND),
+                _ => status(StatusCode::INTERNAL_SERVER_ERROR),
+            });
+        });
+        return;
+    }
+    // `frame-<id>-<ms>`: a video's picture at a time, for the cut timeline.
+    if let Some((id, at)) = parse_frame(&path) {
+        tauri::async_runtime::spawn(async move {
+            let state = app.state::<AppState>();
+            let Some(ws) = state.workspace.read().unwrap().clone() else {
+                return responder.respond(status(StatusCode::SERVICE_UNAVAILABLE));
+            };
+            let drivers = state.drivers.clone();
+            let Ok(_permit) = ws.thumb_permits.clone().acquire_owned().await else {
+                return responder.respond(status(StatusCode::SERVICE_UNAVAILABLE));
+            };
+            let result = tauri::async_runtime::spawn_blocking(move || {
+                crate::sched::run(crate::sched::Class::Thumb, || ws.timeline_frame(&drivers, id, at))
+            })
+            .await;
             responder.respond(match result {
                 Ok(Ok(Some(data))) => Response::builder()
                     .header(header::CONTENT_TYPE, "image/jpeg")
@@ -138,4 +173,17 @@ pub fn spawn_backfill(app: AppHandle, ws: Arc<Workspace>) {
         let _ = app.emit("thumbs-progress", BackfillEvent { done, finished: true });
         app.state::<AppState>().backfill_running.store(false, Ordering::Release);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_frame;
+
+    #[test]
+    fn timeline_frame_paths() {
+        assert_eq!(parse_frame("frame-12-34500"), Some((12, 34500)));
+        for bad in ["12", "face-3", "frame-12", "frame-12-", "frame-x-5", "frame-12--5"] {
+            assert_eq!(parse_frame(bad), None, "{bad}");
+        }
+    }
 }

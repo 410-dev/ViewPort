@@ -156,6 +156,24 @@ impl Workspace {
         Ok(None)
     }
 
+    /// A small JPEG of video `id` near `at_ms` for the cut timeline (the OS decoder gives the
+    /// closest keyframe). `None` where that would mean reading a whole file from a stream
+    /// (network shares, shards), or on failure.
+    pub fn timeline_frame(&self, drivers: &DriverRegistry, id: i64, at_ms: i64) -> CmdResult<Option<Vec<u8>>> {
+        let Some(loc) = self.read_db.lock().unwrap().media_location(id)? else { return Ok(None) };
+        let edge = crate::recent::cached_app_settings().viewer.edit_thumb_px;
+        let quality = self.settings.read().unwrap().thumbnails.quality;
+        if let Some(ff) = self.ffmpeg() {
+            let input = self.media_input(drivers, &loc)?;
+            if !matches!(input, Input::File(_)) {
+                return Ok(None);
+            }
+            return Ok(ff.frame(input, at_ms as f64 / 1000.0, edge, None).ok());
+        }
+        let Some(path) = self.os_media_path(drivers, &loc)? else { return Ok(None) };
+        Ok(crate::platform::frame(&path, at_ms, edge, quality, false))
+    }
+
     /// The frame at `at_ms` at the video's own size, as JPEG (a still saved from the viewer).
     pub fn video_still(&self, drivers: &DriverRegistry, loc: &MediaLocation, at_ms: i64, quality: u8) -> CmdResult<Vec<u8>> {
         if let Some(ff) = self.ffmpeg() {

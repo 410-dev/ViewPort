@@ -787,6 +787,22 @@ pub struct ViewerSettings {
     /// The cut editor's second-step buttons: back and forward (seconds).
     pub edit_seek_back_secs: f64,
     pub edit_seek_secs: f64,
+    /// Holding the cut timeline still zooms it to this many seconds around the finger until
+    /// it is let go (0: never). Shorter results are not zoomed.
+    pub edit_zoom_secs: f64,
+    /// How long the finger must rest on the timeline before it zooms.
+    pub edit_zoom_hold_ms: u32,
+    /// On the zoomed timeline, a finger within this distance (CSS px) of an end scrolls it.
+    pub edit_zoom_edge_px: f64,
+    /// Fastest of that scrolling, in zoomed spans per second.
+    pub edit_zoom_scroll: f64,
+    /// The playhead ignores a touching finger's movements up to this far (CSS px) back and
+    /// forth: a resting finger always trembles. A mouse is followed exactly.
+    pub edit_jitter_px: f64,
+    /// Pictures of the video on the cut timeline (reads and decodes more of the file).
+    pub edit_timeline_thumbs: bool,
+    /// Longer edge of those pictures.
+    pub edit_thumb_px: u32,
 }
 
 impl Default for ViewerSettings {
@@ -832,6 +848,13 @@ impl Default for ViewerSettings {
             edit_undo_steps: 200,
             edit_seek_back_secs: 2.0,
             edit_seek_secs: 1.0,
+            edit_zoom_secs: 20.0,
+            edit_zoom_hold_ms: 400,
+            edit_zoom_edge_px: 28.0,
+            edit_zoom_scroll: 1.0,
+            edit_jitter_px: 1.5,
+            edit_timeline_thumbs: false,
+            edit_thumb_px: 192,
         }
     }
 }
