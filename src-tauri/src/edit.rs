@@ -174,14 +174,23 @@ fn edit_image(
 
 /// Moves a finished output over `target` once its data is on the disk: a power cut then
 /// leaves the old file or the new one, never an empty one.
-fn finish_part(part: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
+pub(crate) fn finish_part(part: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
     // Windows flushes only through a handle that may write.
     std::fs::OpenOptions::new().write(true).open(part)?.sync_all()?;
     std::fs::rename(part, target)
 }
 
 /// A temporary file removed when dropped (unless taken).
-struct Temp(Option<PathBuf>);
+pub(crate) struct Temp(Option<PathBuf>);
+
+impl Temp {
+    pub(crate) fn new(path: PathBuf) -> Self {
+        Self(Some(path))
+    }
+    pub(crate) fn path(&self) -> &Path {
+        self.0.as_deref().unwrap_or(Path::new(""))
+    }
+}
 
 impl Drop for Temp {
     fn drop(&mut self) {
@@ -328,7 +337,7 @@ fn edit_video(
 }
 
 /// A hidden working file next to `path` (same file system, so it can be renamed into place).
-fn part_path(path: &Path) -> PathBuf {
+pub(crate) fn part_path(path: &Path) -> PathBuf {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     path.with_file_name(format!(".{name}.{}.part", now_ms()))
 }

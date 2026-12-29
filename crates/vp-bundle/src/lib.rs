@@ -23,6 +23,8 @@ pub const STATS_DIR: &str = "stats";
 pub const MEDIA_DIR: &str = "media";
 /// Shard stores (`<name>.vpshard`) kept inside the bundle.
 pub const SHARDS_DIR: &str = "shards";
+/// Video projects of the Pro editor: `<uid>.vproj`, in a locked bundle `<uid>.vproj.enc`.
+pub const PROJECTS_DIR: &str = "projects";
 
 #[derive(Debug, thiserror::Error)]
 pub enum BundleError {

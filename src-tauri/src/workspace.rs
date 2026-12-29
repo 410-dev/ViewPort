@@ -507,6 +507,7 @@ impl Workspace {
         let json = serde_json::to_vec_pretty(&*self.settings.read().unwrap())?;
         let sealed = vp_crypto::seal(&key, &json, b"settings")?;
         vp_driver::local::write_atomic(&self.bundle.path(vp_bundle::SETTINGS_ENC_FILE), &sealed)?;
+        crate::projects::convert_files(&self.bundle.root, None, Some(&key))?;
         let mut info = self.bundle.clone();
         info.info.lock = Some(params);
         info.write_info()?;
@@ -531,6 +532,7 @@ impl Workspace {
         }
         let json = serde_json::to_vec_pretty(&*self.settings.read().unwrap())?;
         vp_driver::local::write_atomic(&self.bundle.path(vp_bundle::SETTINGS_FILE), &json)?;
+        crate::projects::convert_files(&self.bundle.root, self.key.as_ref(), None)?;
         let mut info = self.bundle.clone();
         info.info.lock = None;
         info.write_info()?;
@@ -882,6 +884,7 @@ pub fn remove_files(root: &Path, plain: bool) -> std::io::Result<()> {
             _ => {}
         }
     }
+    crate::projects::remove_files(root, plain)?;
     if let Ok(entries) = std::fs::read_dir(root.join(vp_bundle::THUMBS_DIR)) {
         for e in entries.flatten() {
             if e.path().extension().is_some_and(|x| x == "pack") {

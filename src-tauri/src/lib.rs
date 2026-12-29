@@ -13,6 +13,7 @@ mod media_server;
 mod ml;
 mod ml_store;
 mod platform;
+mod projects;
 mod recent;
 mod sched;
 mod mirror;
@@ -161,6 +162,14 @@ pub fn run() {
             edit::edit_media,
             edit::video_frame_rate,
             edit::edit_support,
+            projects::project_list,
+            projects::project_load,
+            projects::project_save,
+            projects::project_delete,
+            projects::project_asset,
+            projects::project_export,
+            projects::project_import,
+            projects::project_render,
             commands::rename_media,
             commands::move_media_to,
             commands::folder_samples,

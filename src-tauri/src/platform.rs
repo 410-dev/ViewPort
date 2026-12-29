@@ -179,7 +179,6 @@ mod imp {
         progress: &mut dyn FnMut(f64),
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<(), String> {
-        let h = HANDLE.get().ok_or("no media framework")?.clone();
         let c = spec.crop.unwrap_or(vp_core::edit::Crop { x: 0.0, y: 0.0, w: 0.0, h: 0.0 });
         let args = json!({
             "input": input, "output": output, "rotateDeg": spec.rotate_deg,
@@ -190,11 +189,34 @@ mod imp {
             "cutEnds": spec.cuts.iter().map(|t| t.end_ms).collect::<Vec<_>>(),
             "speed": spec.speed,
         });
+        export("editVideo", args, progress, cancel)
+    }
+
+    /// Renders a video project with Media3 (`renderProject`), like [`edit_video`].
+    pub fn render_project(
+        plan: &vp_core::project::RenderPlan,
+        output: &Path,
+        bitrate: u64,
+        progress: &mut dyn FnMut(f64),
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<(), String> {
+        let plan = serde_json::to_string(plan).map_err(|e| e.to_string())?;
+        export("renderProject", json!({ "plan": plan, "output": output, "bitrate": bitrate }), progress, cancel)
+    }
+
+    /// Runs one Media3 export command to its end.
+    fn export(
+        command: &'static str,
+        args: serde_json::Value,
+        progress: &mut dyn FnMut(f64),
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<(), String> {
+        let h = HANDLE.get().ok_or("no media framework")?.clone();
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let runner = {
             let (h, done) = (h.clone(), done.clone());
             std::thread::spawn(move || {
-                let r = h.run_mobile_plugin::<serde_json::Value>("editVideo", args).map(|_| ()).map_err(|e| e.to_string());
+                let r = h.run_mobile_plugin::<serde_json::Value>(command, args).map(|_| ()).map_err(|e| e.to_string());
                 done.store(true, std::sync::atomic::Ordering::Relaxed);
                 r
             })
@@ -202,7 +224,7 @@ mod imp {
         while !done.load(std::sync::atomic::Ordering::Relaxed) {
             std::thread::sleep(std::time::Duration::from_millis(300));
             if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-                // Settles the `editVideo` call; the runner is not waited for, so a stuck
+                // Settles the export call; the runner is not waited for, so a stuck
                 // export cannot hold the task open.
                 let _ = h.run_mobile_plugin::<serde_json::Value>("editCancel", ());
                 return Err("cancelled".into());
@@ -272,9 +294,19 @@ mod imp {
     ) -> Result<(), String> {
         Err("no media framework".into())
     }
+
+    pub fn render_project(
+        _plan: &vp_core::project::RenderPlan,
+        _output: &Path,
+        _bitrate: u64,
+        _progress: &mut dyn FnMut(f64),
+        _cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<(), String> {
+        Err("no media framework".into())
+    }
 }
 
-pub use imp::{edit_video, frame, media_available, probe, scaled_image};
+pub use imp::{edit_video, frame, media_available, probe, render_project, scaled_image};
 
 /// Android: when the media store first saw each file under folder `root`, by path relative
 /// to it (ms) — only files it saw at or after `since_s` (s), if given. The file system there

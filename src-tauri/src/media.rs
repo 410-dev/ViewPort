@@ -33,6 +33,11 @@ pub fn mime_for(name: &str) -> &'static str {
         "mkv" => "video/x-matroska",
         "avi" => "video/x-msvideo",
         "ts" | "m2ts" => "video/mp2t",
+        "mp3" => "audio/mpeg",
+        "m4a" | "aac" => "audio/mp4",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
+        "ogg" | "opus" => "audio/ogg",
         _ => "application/octet-stream",
     }
 }
@@ -301,6 +306,12 @@ fn display_copy(
     MAKING.lock().unwrap_or_else(|e| e.into_inner()).push(key);
     let _making = Making(key);
     stage("copy_make", || make_display_copy(ws, drivers, id, loc, edge, key))
+}
+
+/// Image `id` as a JPEG or PNG scaled to fit `edge` px, its rotation applied: what the
+/// project renderers read, whatever the original's format.
+pub fn still_image(ws: &Workspace, drivers: &vp_driver::DriverRegistry, id: i64, loc: &vp_db::MediaLocation, edge: u32) -> CmdResult<Option<Vec<u8>>> {
+    display_copy(ws, drivers, id, loc, edge, false)
 }
 
 fn make_display_copy(

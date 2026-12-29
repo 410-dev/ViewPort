@@ -504,6 +504,40 @@ impl Db {
         })
     }
 
+    /// Records a file the app wrote into source `source_id` (a rendered or imported video),
+    /// as seen by its last scan so the next one keeps it. Returns the item's id.
+    pub fn add_written(&self, source_id: i64, rel_path: &str, kind: MediaKind, size: u64, now_ms: i64) -> Result<i64> {
+        let seen_gen: i64 =
+            self.conn.query_row("SELECT COALESCE(MAX(seen_gen), 0) FROM media WHERE source_id = ?1", [source_id], |r| r.get(0))?;
+        self.upsert_media(&NewMedia {
+            source_id,
+            rel_path: rel_path.to_string(),
+            kind,
+            size,
+            created_ms: Some(now_ms),
+            modified_ms: Some(now_ms),
+            added_ms: now_ms,
+            duration_ms: None,
+            width: None,
+            height: None,
+            seen_gen,
+        })
+    }
+
+    /// The item at `rel_path` of a source, unless its file is gone.
+    pub fn media_at(&self, source_id: i64, rel_path: &str) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row("SELECT id FROM media WHERE source_id = ?1 AND rel_path = ?2 AND missing = 0", params![source_id, rel_path], |r| r.get(0))
+            .optional()?)
+    }
+
+    /// Items of exactly `size` bytes whose files are there (candidates for being the same file).
+    pub fn media_of_size(&self, size: u64) -> Result<Vec<i64>> {
+        let mut stmt = self.conn.prepare("SELECT id FROM media WHERE size = ?1 AND missing = 0 ORDER BY id")?;
+        Ok(stmt.query_map([size as i64], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// The file of item `id` was replaced by an edited version: records its new size, time
     /// and pixel size (the triggers drop its thumbnail, probe and converted copy).
     pub fn media_replaced(&self, id: i64, size: u64, modified_ms: i64, width: Option<u32>, height: Option<u32>) -> Result<()> {

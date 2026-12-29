@@ -43,9 +43,11 @@ import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -57,6 +59,7 @@ import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
+import org.json.JSONObject
 import java.util.concurrent.Executors
 
 @InvokeArg
@@ -100,6 +103,16 @@ class EditArgs {
   var cutStarts: LongArray = LongArray(0)
   var cutEnds: LongArray = LongArray(0)
   var speed: Double = 1.0
+}
+
+/** A video project to render (`ProjectRenderer`). */
+@InvokeArg
+class RenderArgs {
+  /** `vp_core::project::RenderPlan` as JSON. */
+  lateinit var plan: String
+  lateinit var output: String
+  /** Bits per second; 0: the encoder's default. */
+  var bitrate: Long = 0
 }
 
 @InvokeArg
@@ -637,33 +650,71 @@ class ViewPortPlugin(private val activity: Activity) : Plugin(activity) {
         // Every block gets the same effects; the sequence plays them one after another.
         val edited = items.map { EditedMediaItem.Builder(it).setEffects(Effects(audio(), video.toList())).build() }
         val composition = Composition.Builder(listOf(EditedMediaItemSequence(edited))).build()
-        val t = Transformer.Builder(activity)
-          .setVideoMimeType(MimeTypes.VIDEO_H264)
-          .setAudioMimeType(MimeTypes.AUDIO_AAC)
-          .addListener(object : Transformer.Listener {
-            override fun onCompleted(composition: Composition, result: ExportResult) {
-              transformer = null
-              editing = null
-              invoke.resolve()
-            }
-
-            override fun onError(composition: Composition, result: ExportResult, exception: ExportException) {
-              transformer = null
-              editing = null
-              File(a.output).delete()
-              invoke.reject(exception.message ?: "edit failed")
-            }
-          })
-          .build()
-        transformer = t
-        editing = invoke to a.output
-        t.start(composition, a.output)
+        export(invoke, composition, a.output, 0) {}
       } catch (e: Exception) {
         transformer = null
         editing = null
         invoke.reject(e.message ?: "edit failed")
       }
     }
+  }
+
+  /**
+   * Renders a video project into an H.264/AAC MP4. Settles like `editVideo`, and
+   * `editProgress` and `editCancel` act on it the same way.
+   */
+  @androidx.annotation.OptIn(UnstableApi::class)
+  @Command
+  fun renderProject(invoke: Invoke) {
+    val a = invoke.parseArgs(RenderArgs::class.java)
+    activity.runOnUiThread {
+      var renderer: ProjectRenderer? = null
+      try {
+        if (transformer != null) return@runOnUiThread invoke.reject("another edit is running")
+        renderer = ProjectRenderer(activity, JSONObject(a.plan))
+        export(invoke, renderer.composition(), a.output, a.bitrate) { renderer.cleanUp() }
+      } catch (e: Exception) {
+        transformer = null
+        editing = null
+        renderer?.cleanUp()
+        invoke.reject(e.message ?: "render failed")
+      }
+    }
+  }
+
+  /** Starts [composition] into [output] (main thread); [invoke] settles when it ends, after [over]. */
+  @androidx.annotation.OptIn(UnstableApi::class)
+  private fun export(invoke: Invoke, composition: Composition, output: String, bitrate: Long, over: () -> Unit) {
+    val builder = Transformer.Builder(activity)
+      .setVideoMimeType(MimeTypes.VIDEO_H264)
+      .setAudioMimeType(MimeTypes.AUDIO_AAC)
+      .addListener(object : Transformer.Listener {
+        override fun onCompleted(composition: Composition, result: ExportResult) {
+          transformer = null
+          editing = null
+          over()
+          invoke.resolve()
+        }
+
+        override fun onError(composition: Composition, result: ExportResult, exception: ExportException) {
+          transformer = null
+          editing = null
+          over()
+          File(output).delete()
+          invoke.reject("${exception.errorCodeName}: ${exception.cause?.message ?: exception.message ?: "edit failed"}")
+        }
+      })
+    if (bitrate > 0) {
+      builder.setEncoderFactory(
+        DefaultEncoderFactory.Builder(activity)
+          .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(bitrate.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()).build())
+          .build()
+      )
+    }
+    val t = builder.build()
+    transformer = t
+    editing = invoke to output
+    t.start(composition, output)
   }
 
   @androidx.annotation.OptIn(UnstableApi::class)

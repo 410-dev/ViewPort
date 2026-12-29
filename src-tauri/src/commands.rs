@@ -497,7 +497,9 @@ fn scan_with(
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     let registry = app.state::<AppState>().drivers.clone();
-    let settings = ws.settings.read().unwrap().scan.clone();
+    let mut settings = ws.settings.read().unwrap().scan.clone();
+    // The file browser of the Pro editor lists every file.
+    settings.include_nonmedia |= crate::recent::cached_app_settings().pro.enabled;
     let task = (!partial).then(|| {
         crate::tasks::begin_with_cancel("scan", &source.name, crate::tasks::Unit::Items, None, Some(cancel.clone()))
     });

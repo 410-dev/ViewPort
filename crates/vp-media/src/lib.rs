@@ -4,6 +4,8 @@
 //! app works without it and only video-specific features (frame thumbnails, duration
 //! and codec probing, conversion) depend on it.
 
+pub mod project;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -515,6 +517,24 @@ pub fn edit_container(ext: &str) -> Option<&'static str> {
     })
 }
 
+/// `atempo` filters for `speed`, each within the range every FFmpeg takes (0.5 to 2).
+pub(crate) fn tempo_filters(speed: f64) -> Vec<String> {
+    let mut a = Vec::new();
+    let mut s = speed;
+    while s > 2.0 {
+        a.push("atempo=2".to_string());
+        s /= 2.0;
+    }
+    while s < 0.5 {
+        a.push("atempo=0.5".to_string());
+        s /= 0.5;
+    }
+    if (s - 1.0).abs() > 1e-9 {
+        a.push(format!("atempo={}", (s * 1e6).round() / 1e6));
+    }
+    a
+}
+
 /// FFmpeg video and audio filters for `spec`. The crop is relative (`iw`/`ih`), so it fits
 /// the frame as FFmpeg sees it after applying the file's own rotation; the editor always
 /// sends an explicit crop for free rotations.
@@ -538,19 +558,7 @@ pub fn edit_filters(spec: &EditSpec) -> (String, String) {
     }
     v.push("scale=trunc(iw/2)*2:trunc(ih/2)*2".into());
     v.push("format=yuv420p".into());
-    let mut a = Vec::new();
-    let mut s = spec.speed;
-    while s > 2.0 {
-        a.push("atempo=2".to_string());
-        s /= 2.0;
-    }
-    while s < 0.5 {
-        a.push("atempo=0.5".to_string());
-        s /= 0.5;
-    }
-    if (s - 1.0).abs() > 1e-9 {
-        a.push(format!("atempo={}", (s * 1e6).round() / 1e6));
-    }
+    let a = tempo_filters(spec.speed);
     (v.join(","), if a.is_empty() { "anull".into() } else { a.join(",") })
 }
 

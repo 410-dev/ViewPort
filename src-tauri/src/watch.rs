@@ -225,7 +225,7 @@ fn scopes_for(
         });
         let Some(rel) = relative(root, &path, settings.skip_hidden) else { continue };
         let parent = rel.rsplit_once('/').map_or("", |(p, _)| p).to_string();
-        let is_media = classifier.kind(&rel).is_some() || settings.include_nonmedia;
+        let is_media = classifier.kind(&rel).is_some() || settings.include_nonmedia || crate::recent::cached_app_settings().pro.enabled;
         match std::fs::metadata(&path) {
             Ok(m) if m.is_dir() => {
                 // A folder that appeared or was renamed: everything in it. (A folder whose

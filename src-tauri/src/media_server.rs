@@ -7,18 +7,61 @@
 //! the same code as `vpmedia://` (`media::answer`). The server binds to loopback only, and
 //! the random token in the path keeps other apps on the device out.
 //!
-//! Only Android starts it; it is compiled everywhere so it is tested everywhere.
-#![cfg_attr(not(target_os = "android"), allow(dead_code))]
+//! Android starts it with the app, desktops when a project render needs it (FFmpeg then
+//! reads what is not a plain file through it).
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::OnceLock;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use tauri::http::Response;
 use tauri::{AppHandle, Runtime};
 
 static BASE: OnceLock<String> = OnceLock::new();
+
+/// Data served from memory while a render reads it, under negative ids (`/<token>/-<n>`).
+static BLOBS: Mutex<BTreeMap<i64, Arc<Vec<u8>>>> = Mutex::new(BTreeMap::new());
+
+/// Data on the server until dropped.
+pub struct Blob(i64);
+
+impl Blob {
+    /// Needs the running server ([`start`]).
+    pub fn new(data: Vec<u8>) -> Self {
+        let mut blobs = BLOBS.lock().unwrap_or_else(|e| e.into_inner());
+        let id = blobs.keys().next().copied().unwrap_or(0).min(0) - 1;
+        blobs.insert(id, Arc::new(data));
+        Self(id)
+    }
+
+    pub fn url(&self) -> Option<String> {
+        Some(format!("{}/{}", BASE.get()?, self.0))
+    }
+}
+
+impl Drop for Blob {
+    fn drop(&mut self) {
+        BLOBS.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.0);
+    }
+}
+
+fn answer_blob(id: i64, range: Option<&str>) -> Response<Vec<u8>> {
+    let blob = BLOBS.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned();
+    let Some(data) = blob else { return Response::builder().status(404).body(Vec::new()).unwrap() };
+    let mime = if data.starts_with(b"\x89PNG") { "image/png" } else { "image/jpeg" };
+    let r = Response::builder().header("Content-Type", mime).header("Accept-Ranges", "bytes");
+    match range.map(|r| crate::media::parse_range(r, data.len() as u64)) {
+        None => r.body(data.to_vec()).unwrap(),
+        Some(None) => r.status(416).body(Vec::new()).unwrap(),
+        Some(Some((a, b))) => r
+            .status(206)
+            .header("Content-Range", format!("bytes {a}-{b}/{}", data.len()))
+            .body(data[a as usize..=b as usize].to_vec())
+            .unwrap(),
+    }
+}
 
 /// Failed accepts in a row after which the server listens again.
 const REBIND_AFTER: u32 = 5;
@@ -63,7 +106,10 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) -> std::io::Result<String> {
                     failures = 0;
                     let (app, prefix) = (app.clone(), prefix.clone());
                     std::thread::spawn(move || {
-                        let _ = serve_connection(stream, &prefix, |id, range, fit| crate::media::answer(&app, id, range, fit));
+                        let _ = serve_connection(stream, &prefix, |id, range, fit| match id {
+                            Some(id) if id < 0 => answer_blob(id, range.as_deref()),
+                            _ => crate::media::answer(&app, id, range, fit),
+                        });
                     });
                 }
                 Err(e) => {
@@ -216,11 +262,79 @@ mod tests {
     }
 
     #[test]
+    fn blobs_are_served_until_dropped() {
+        let blob = Blob::new(b"0123456789".to_vec());
+        let other = Blob::new(b"x".to_vec());
+        assert!(blob.0 < 0 && other.0 < 0 && blob.0 != other.0);
+        assert_eq!(answer_blob(blob.0, None).body(), b"0123456789");
+        let part = answer_blob(blob.0, Some("bytes=2-4"));
+        assert_eq!((part.status().as_u16(), part.body().as_slice()), (206, &b"234"[..]));
+        let id = blob.0;
+        drop(blob);
+        assert_eq!(answer_blob(id, None).status(), 404);
+        assert_eq!(answer_blob(other.0, None).status(), 200);
+    }
+
+    #[test]
     fn rejects_other_paths_and_methods() {
         let out = run("GET /other/1 HTTP/1.1\r\n\r\nPOST /tok/1 HTTP/1.1\r\nConnection: close\r\n\r\n");
         assert!(out.starts_with("HTTP/1.1 404"));
         assert!(out.contains("HTTP/1.1 405"));
         assert!(!out.contains("id="));
+    }
+
+    /// The server answers long files in pieces; FFmpeg has to read on (`VP_TEST_FFMPEG`).
+    #[test]
+    fn real_ffmpeg_reads_a_video_in_pieces() {
+        let Ok(dir) = std::env::var("VP_TEST_FFMPEG") else { return };
+        const PIECE: u64 = 50_000;
+        let ff = vp_media::Ffmpeg::locate(&dir, &[]).expect("ffmpeg in VP_TEST_FFMPEG");
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("v.mp4");
+        let made = std::process::Command::new(std::path::Path::new(&dir).join("ffmpeg"))
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=640x480:rate=30", "-t", "4", "-pix_fmt", "yuv420p"])
+            .arg(&src)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let data = Arc::new(std::fs::read(&src).unwrap());
+        assert!(data.len() as u64 > 6 * PIECE);
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let url = format!("http://{}/tok/7", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let data = data.clone();
+                std::thread::spawn(move || {
+                    let _ = serve_connection(stream, "/tok/", |_, range, _| {
+                        let total = data.len() as u64;
+                        let (a, b) = crate::media::parse_range(range.as_deref().unwrap_or("bytes=0-"), total).unwrap();
+                        let b = b.min(a + PIECE - 1);
+                        Response::builder()
+                            .status(206)
+                            .header("Accept-Ranges", "bytes")
+                            .header("Content-Range", format!("bytes {a}-{b}/{total}"))
+                            .body(data[a as usize..=b as usize].to_vec())
+                            .unwrap()
+                    });
+                });
+            }
+        });
+        use vp_core::project::{Asset, Clip, Output, Project, Track};
+        let p = Project {
+            output: Output { width: 320, height: 240, fps: 30.0, ..Default::default() },
+            assets: vec![Asset { id: 1, ..Default::default() }],
+            tracks: vec![Track { id: 1, clips: vec![Clip { id: 1, asset: 1, in_ms: 500.0, out_ms: 3500.0, ..Default::default() }], ..Default::default() }],
+            ..Default::default()
+        };
+        let plan = p.plan(|_| Ok::<_, ()>(url.clone())).unwrap();
+        let out = tmp.path().join("o.mp4");
+        ff.render_project(&plan, &out, 0, &[], &mut |_| {}, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+        // The last frame is the video's own at 3.4 s, not one held from where a piece ended.
+        let grab = |f: &std::path::Path, t: f64| ff.frame(vp_media::Input::File(f.to_path_buf()), t, 320, None).unwrap();
+        let px = |jpg: Vec<u8>| image::load_from_memory(&jpg).unwrap().to_rgb8().into_raw();
+        let (a, b) = (px(grab(&out, 2.9)), px(grab(&src, 3.4)));
+        let diff = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y) as u64).sum::<u64>() / a.len() as u64;
+        assert!(diff < 12, "average difference {diff}");
     }
 
     #[test]

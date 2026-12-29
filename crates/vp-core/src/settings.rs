@@ -530,6 +530,76 @@ pub struct AppSettings {
     pub export: ExportSettings,
     pub log: LogSettings,
     pub security: SecuritySettings,
+    pub pro: ProSettings,
+}
+
+/// The Pro editor: video projects with several tracks (`project.rs`), and the file browser
+/// that comes with it. Nothing of it shows while `enabled` is off.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProSettings {
+    pub enabled: bool,
+    /// Sound files are listed in the library too, not only in the file browser.
+    pub show_audio: bool,
+    /// Lowercase extensions (without dot) treated as sound files.
+    pub audio_extensions: Vec<String>,
+    /// Removing or shortening a clip pulls the later ones of its track forward.
+    pub ripple: bool,
+    /// Dragged clips stick to other clips' ends and the playhead within `snap_px`.
+    pub snap: bool,
+    pub snap_px: f64,
+    /// Holding the ruler still zooms the timeline to `hold_zoom_secs` until it is let go.
+    /// How long to hold and how trembling is ignored are the cut editor's
+    /// (`viewer.edit_zoom_hold_ms`, `viewer.edit_jitter_px`).
+    pub hold_zoom: bool,
+    pub hold_zoom_secs: f64,
+    /// How long a picture put on a track shows.
+    pub image_secs: f64,
+    /// Size and frame rate of an empty project. A project started from a video takes the video's.
+    pub width: u32,
+    pub height: u32,
+    pub fps: f64,
+    /// A changed project is saved after resting this long.
+    pub autosave_ms: u32,
+    pub undo_steps: u32,
+    /// Height of a track (CSS px); the full-screen tracks tab uses `track_px_full`.
+    pub track_px: u32,
+    pub track_px_full: u32,
+    /// Holding a clip this long (touch) picks it up to move it.
+    pub clip_hold_ms: u32,
+    /// The preview loads clips this long before they play.
+    pub lookahead_ms: u32,
+    /// The preview puts a video right again when it is this far off the project's clock.
+    pub drift_ms: u32,
+    /// Bit rate of rendered videos in Mbit/s; 0 leaves it to the encoder's quality setting.
+    pub bitrate_mbps: f64,
+}
+
+impl Default for ProSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            show_audio: false,
+            audio_extensions: ["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "wma", "aif", "aiff"].map(String::from).to_vec(),
+            ripple: false,
+            snap: true,
+            snap_px: 10.0,
+            hold_zoom: true,
+            hold_zoom_secs: 20.0,
+            image_secs: 5.0,
+            width: 1920,
+            height: 1080,
+            fps: 30.0,
+            autosave_ms: 1000,
+            undo_steps: 200,
+            track_px: 52,
+            track_px_full: 72,
+            clip_hold_ms: 250,
+            lookahead_ms: 1500,
+            drift_ms: 120,
+            bitrate_mbps: 0.0,
+        }
+    }
 }
 
 /// Opening locked bundles with passwords remembered on this device (`vault.rs`).
@@ -626,6 +696,7 @@ impl Default for AppSettings {
             export: ExportSettings::default(),
             log: LogSettings::default(),
             security: SecuritySettings::default(),
+            pro: ProSettings::default(),
         }
     }
 }

@@ -1,6 +1,7 @@
 //! Shared types for ViewPort crates.
 
 pub mod edit;
+pub mod project;
 pub mod settings;
 
 use serde::{Deserialize, Serialize};
