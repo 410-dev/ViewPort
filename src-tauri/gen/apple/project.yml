@@ -1,6 +1,6 @@
 name: viewport
 options:
-  bundleIdPrefix: com.viewport.app
+  bundleIdPrefix: dev.hysong.viewport
   deploymentTarget:
     iOS: 15.0
 fileGroups: [../../src]
@@ -11,7 +11,7 @@ settingGroups:
   app:
     base:
       PRODUCT_NAME: ViewPort
-      PRODUCT_BUNDLE_IDENTIFIER: com.viewport.app
+      PRODUCT_BUNDLE_IDENTIFIER: dev.hysong.viewport
 targetTemplates:
   app:
     type: application
@@ -57,6 +57,9 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        # Shows the app's Documents folder in the Files app and Finder (media goes in there)
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         CFBundleShortVersionString: 0.1.0
         CFBundleVersion: "0.1.0"
     entitlements:

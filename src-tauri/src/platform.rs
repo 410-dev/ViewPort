@@ -427,7 +427,8 @@ pub struct StorageRoot {
 }
 
 /// Where the in-app file browser starts: the device's shared storage volumes and, on
-/// Android, the app's own folder, which needs no storage access.
+/// Android, the app's own folder, which needs no storage access. iOS: the app's Documents
+/// folder only (the sandbox opens nothing else by path).
 #[tauri::command]
 pub async fn storage_roots() -> Vec<StorageRoot> {
     tauri::async_runtime::spawn_blocking(|| imp::storage_roots().unwrap_or_else(fallback_roots)).await.unwrap_or_default()
@@ -456,6 +457,13 @@ fn fallback_roots() -> Vec<StorageRoot> {
                     roots.push(StorageRoot { kind: "external".into(), name, path });
                 }
             }
+        }
+    } else if cfg!(target_os = "ios") {
+        // The app's Documents folder: the part of its container the Files app and Finder show.
+        if let Some(home) = std::env::var_os("HOME") {
+            let docs = PathBuf::from(home).join("Documents");
+            let _ = std::fs::create_dir_all(&docs);
+            roots.push(StorageRoot { kind: "app".into(), name: String::new(), path: docs.display().to_string() });
         }
     } else if let Some(home) = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }) {
         roots.push(StorageRoot { kind: "home".into(), name: String::new(), path: PathBuf::from(home).display().to_string() });

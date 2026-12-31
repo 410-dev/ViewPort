@@ -280,6 +280,11 @@ Windows가 아닌 환경(원격 Linux 세션 등)에서 작업할 때는 **APK �
 - **Mac**: Mac의 `~/tmp/viewport-build`에서 `APPLE_SIGNING_IDENTITY=- npm run tauri build -- --target universal-apple-darwin --bundles app,dmg`.
   Apple 배포 인증서가 없어 임시(ad-hoc) 서명이고 공증도 없다 → 내려받은 앱은 처음 열 때 시스템 설정에서 허용해야 한다.
   결과: `target/universal-apple-darwin/release/bundle/dmg/`. APK 빌드와 같은 클론을 쓰므로 동시에 돌리지 않는다.
+- **iOS·iPadOS**: `scripts/adhoc.sh` → `dist/ViewPort-adhoc.ipa`(등록한 기기에만 설치). 기기 등록·설치·제약은 `docs/ios-install.md`.
+  TestFlight 는 `scripts/testflight.sh`(새 버전)와 `testflight-refresh.sh`(launchd, 60일마다 마지막 업로드의 보관본을 빌드 번호만 바꿔 다시 올림).
+  iPadOS WebView의 UA는 Mac이므로 기기 판별은 `platform.ts`의 `isMobile`만 쓴다. iOS 저장소는 앱의 Documents 하나다.
+  번들 ID는 iOS만 `dev.hysong.viewport`다(`src-tauri/tauri.ios.conf.json`). `com.viewport.app`은 다른 개발자가 Apple에 이미 등록했다.
+  다른 플랫폼은 기존 설치·데이터 때문에 `com.viewport.app`을 유지한다.
 - **Linux x86_64**(`.deb`, AppImage): `scripts/build-linux.sh <소스> <작업 폴더>`를 x86_64 리눅스에서 root로. remote-devel의
   `/root/viewport-build`에 준비된 루트가 있다(1코어, 컴파일 약 30분). 5800x-u(16코어, 약 10분)는 꺼져 있을 때가 있다. Ubuntu 22.04
   격리 루트를 만들어 그 안에서 빌드하므로 호스트에 설치하는 것이 없고, 2022년 이후 배포판에서 돌아간다(호스트에서 바로 빌드하면 그
