@@ -60,6 +60,9 @@ targets:
         # Shows the app's Documents folder in the Files app and Finder (media goes in there)
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+        # Only standard published algorithms, and no App Store release in France: exempt from
+        # export documentation (docs/ios-install.md). Revisit if either changes.
+        ITSAppUsesNonExemptEncryption: false
         CFBundleShortVersionString: 0.1.0
         CFBundleVersion: "0.1.0"
     entitlements:

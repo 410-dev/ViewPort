@@ -20,6 +20,8 @@
 	<string>0.1.0</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Face ID opens locked libraries with passwords saved on this device.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

@@ -63,10 +63,15 @@ App ID `dev.hysong.viewport` 는 등록돼 있다. 아래는 API 로 할 수 없
 scripts/testflight.sh                  # 지금 코드로 빌드해 업로드 (--no-upload: 빌드만)
 ```
 
-처리에 몇 분에서 수십 분 걸린다. **수출 규정 관련 문서 누락**이 표시되면 빌드 옆의 **관리**에서 암호화 질문에 답한다.
-이 앱은 잠긴 번들에 표준 암호화(XChaCha20-Poly1305, Argon2id)를 OS 것이 아닌 자체 포함 라이브러리로 쓴다.
-답을 마치면 그 결과에 맞는 `ITSAppUsesNonExemptEncryption` 값을 `project.yml` 과 `viewport_iOS/Info.plist` 에 넣는다.
-**넣지 않으면 자동으로 다시 올린 빌드도 매번 이 질문에서 멈춘다.** 넣은 뒤 새 버전을 한 번 올려야 보관본에도 반영된다.
+처리에 몇 분에서 수십 분 걸린다.
+
+**암호화(수출 규정)**: `ITSAppUsesNonExemptEncryption = NO` 로 신고해 두어 업로드마다 묻지 않는다. 근거:
+
+- 잠긴 번들과 샤드는 XChaCha20-Poly1305·Argon2id, SMB 와 HTTPS 는 AES·TLS 등 공개된 표준 알고리즘만 쓴다. 독자 알고리즘은 없다.
+- [Apple 기준표](https://developer.apple.com/help/app-store-connect/reference/export-compliance-documentation-for-encryption)에서
+  OS 밖의 업계 표준 알고리즘에 필요한 서류는 프랑스 신고서뿐이고, 그것도 프랑스 App Store 에 배포할 때만이다. 지금은 내부 TestFlight 만 쓴다.
+- 독자 암호화를 넣거나 프랑스 App Store 에 내면 다시 판단한다. Apple 은 면제 대상도 미국 정부에 연말 자체 분류 보고를 해야 할 수
+  있다고 안내한다([문서](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations)).
 
 기기에서는 TestFlight 앱을 설치하고 초대를 수락한 뒤 ViewPort 를 설치하고, **자동 업데이트**를 켜 둔다.
 
