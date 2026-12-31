@@ -67,8 +67,9 @@ else
   last=$("$ASC" GET "/v1/builds?filter%5Bapp%5D=$app&sort=-uploadedDate&limit=1" | python3 -c 'import json,sys,datetime as d
 b=json.load(sys.stdin)["data"]
 a=b[0]["attributes"] if b else None
-print((d.datetime.now(d.timezone.utc)-d.datetime.fromisoformat(a["uploadedDate"])).days if a else 9999, a["version"] if a else "-")')
+print((d.datetime.now(d.timezone.utc)-d.datetime.fromisoformat(a["uploadedDate"])).days if a else 0, a["version"] if a else "-")')
   read -r age live <<<"$last"
+  [ "$live" != - ] || echo "TestFlight 에 아직 빌드가 보이지 않습니다 (처리 중)."
   echo "최근 업로드: ${age}일 전, 빌드 $live (보관본 $kept, 커밋 $commit)"
   if [ "$MODE" != --force ] && [ "$age" -lt "$MAX_AGE_DAYS" ]; then echo "아직 올릴 필요가 없습니다."; exit 0; fi
   # 다른 곳에서 더 새 빌드를 올렸다면 옛 코드로 덮지 않는다

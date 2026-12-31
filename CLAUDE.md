@@ -283,6 +283,7 @@ Windows가 아닌 환경(원격 Linux 세션 등)에서 작업할 때는 **APK �
 - **iOS·iPadOS**: `scripts/adhoc.sh` → `dist/ViewPort-adhoc.ipa`(등록한 기기에만 설치). 기기 등록·설치·제약은 `docs/ios-install.md`.
   TestFlight 는 `scripts/testflight.sh`(새 버전)와 `testflight-refresh.sh`(launchd, 60일마다 마지막 업로드의 보관본을 빌드 번호만 바꿔 다시 올림).
   iPadOS WebView의 UA는 Mac이므로 기기 판별은 `platform.ts`의 `isMobile`만 쓴다. iOS 저장소는 앱의 Documents 하나다.
+  앱을 업데이트하면 앱 폴더의 절대 경로가 바뀌므로 저장해 둔 경로는 `vp_core::container::current`를 거쳐 읽는다.
   번들 ID는 iOS만 `dev.hysong.viewport`다(`src-tauri/tauri.ios.conf.json`). `com.viewport.app`은 다른 개발자가 Apple에 이미 등록했다.
   다른 플랫폼은 기존 설치·데이터 때문에 `com.viewport.app`을 유지한다.
 - **Linux x86_64**(`.deb`, AppImage): `scripts/build-linux.sh <소스> <작업 폴더>`를 x86_64 리눅스에서 root로. remote-devel의

@@ -1,5 +1,6 @@
 //! Shared types for ViewPort crates.
 
+pub mod container;
 pub mod edit;
 pub mod project;
 pub mod settings;

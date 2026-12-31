@@ -815,6 +815,7 @@ impl Db {
         })?;
         rows.map(|row| {
             let (id, name, driver, config, root, enabled) = row?;
+            let root = vp_core::container::current(root);
             Ok(SourceRow { id, name, driver, config: serde_json::from_str(&config)?, root, enabled })
         })
         .collect()

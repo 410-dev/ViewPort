@@ -68,7 +68,8 @@ pub fn save_app_settings(app: &AppHandle, s: &AppSettings) -> std::io::Result<()
 
 pub fn list(app: &AppHandle) -> Vec<String> {
     let Some(p) = path(app) else { return Vec::new() };
-    std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    let items: Vec<String> = std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    items.into_iter().map(vp_core::container::current).collect()
 }
 
 pub fn push(app: &AppHandle, bundle: &str) {
@@ -97,10 +98,11 @@ fn write(app: &AppHandle, items: &[String]) {
 }
 
 fn last_views(app: &AppHandle) -> serde_json::Map<String, serde_json::Value> {
-    config_file(app, LAST_VIEW)
+    let views: serde_json::Map<String, serde_json::Value> = config_file(app, LAST_VIEW)
         .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    views.into_iter().map(|(path, v)| (vp_core::container::current(path), v)).collect()
 }
 
 pub fn last_view(app: &AppHandle, bundle: &str) -> Option<serde_json::Value> {
