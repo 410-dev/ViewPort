@@ -42,7 +42,7 @@ pub struct EditSupport {
 #[tauri::command]
 pub async fn edit_support(app: AppHandle) -> EditSupport {
     let ws = app.state::<AppState>().workspace.read().unwrap().clone();
-    let video = ws.is_some_and(|ws| ws.ffmpeg().is_some()) || (cfg!(target_os = "android") && crate::platform::media_available());
+    let video = ws.is_some_and(|ws| ws.ffmpeg().is_some()) || crate::platform::editing_available();
     EditSupport { image: true, video }
 }
 

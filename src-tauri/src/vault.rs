@@ -43,10 +43,12 @@ fn list_file(app: &AppHandle) -> Option<PathBuf> {
 }
 
 fn read(app: &AppHandle) -> Vec<Entry> {
-    list_file(app)
+    let all: Vec<Entry> = list_file(app)
         .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let now = vp_core::container::current;
+    all.into_iter().map(|e| Entry { path: now(e.path), keyfile: e.keyfile.map(now), ..e }).collect()
 }
 
 fn write(app: &AppHandle, entries: &[Entry]) -> CmdResult<()> {

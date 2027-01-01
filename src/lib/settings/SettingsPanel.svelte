@@ -23,8 +23,8 @@
   import { applyPrefs, prefs } from "../prefs.svelte";
   import Icon from "../ui/Icon.svelte";
   import { COLUMNS } from "../views/columns";
-  import { DESKTOP_ONLY, MOBILE_ONLY, ONLY_WITH, SECTIONS as ALL_SECTIONS, TUNES, type Field, type Section } from "./schema";
-  import { isMobile } from "../platform";
+  import { DESKTOP_ONLY, IOS_ONLY, MOBILE_ONLY, ONLY_WITH, SECTIONS as ALL_SECTIONS, TUNES, type Field, type Section } from "./schema";
+  import { isIOS, isMobile } from "../platform";
   import { broadcast } from "../sync";
 
   let {
@@ -78,6 +78,7 @@
 
   // Each kind of device leaves out what only applies to the other.
   const DEVICE_SECTIONS = only(ALL_SECTIONS, (f) => {
+    if ("path" in f && IOS_ONLY.has(f.path) && !isIOS) return false;
     if (!("path" in f)) return !(isMobile && f.id === "heif");
     return isMobile ? !DESKTOP_ONLY.has(f.path) : !MOBILE_ONLY.has(f.path) && !MOBILE_ONLY.has(TUNES[f.path]);
   });

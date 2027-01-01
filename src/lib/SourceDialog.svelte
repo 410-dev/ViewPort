@@ -28,7 +28,8 @@
   let busy = $state(false);
   let message = $state<{ ok: boolean; text: string } | null>(null);
 
-  const isLocal = $derived(driver === "local" || driver === "bundle");
+  /** Sources without connection settings. */
+  const isLocal = $derived(driver === "local" || driver === "bundle" || driver === "photos");
   const fields = $derived(kinds.find((k) => k.kind === driver)?.fields ?? []);
 
   api.driverKinds().then((k) => {
@@ -37,7 +38,7 @@
       for (const f of k.find((x) => x.kind === driver)?.fields ?? []) if (f.default != null) config[f.key] = f.default;
     }
   });
-  if (initial && initial.driver !== "local" && initial.driver !== "bundle") {
+  if (initial && initial.driver !== "local" && initial.driver !== "bundle" && initial.driver !== "photos") {
     api.sourceConfig(initial.id).then((c) => (config = c));
   }
 
@@ -132,7 +133,7 @@
           <input class="input" bind:value={root} placeholder="photos/2026" />
         </label>
         <p class="hint"><Icon name="key" size={12} />{t("src.secretHint")}</p>
-      {:else}
+      {:else if driver !== "photos"}
         <label>
           <span>{t("src.folder")}</span>
           <span class="row">

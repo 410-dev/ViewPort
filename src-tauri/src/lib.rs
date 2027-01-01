@@ -12,6 +12,9 @@ mod media;
 mod media_server;
 mod ml;
 mod ml_store;
+#[cfg(target_os = "ios")]
+mod ios;
+mod photos;
 mod platform;
 mod projects;
 mod recent;
@@ -40,6 +43,14 @@ pub struct AppState {
     pub backfill_running: AtomicBool,
 }
 
+fn drivers() -> DriverRegistry {
+    #[allow(unused_mut)]
+    let mut r = DriverRegistry::with_builtin();
+    #[cfg(target_os = "ios")]
+    r.register(Arc::new(photos::Factory));
+    r
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -51,7 +62,7 @@ pub fn run() {
         .plugin(platform::init())
         .manage(AppState {
             workspace: RwLock::new(None),
-            drivers: Arc::new(DriverRegistry::with_builtin()),
+            drivers: Arc::new(drivers()),
             backfill_running: AtomicBool::new(false),
         })
         .register_asynchronous_uri_scheme_protocol(thumbs::SCHEME, thumbs::handle)
@@ -60,6 +71,15 @@ pub fn run() {
             use tauri::Manager;
             if let Ok(dir) = app.path().app_data_dir() {
                 secrets::init(dir);
+            }
+            #[cfg(target_os = "ios")]
+            {
+                if let Ok(dir) = app.path().app_config_dir() {
+                    ios::places::init(dir);
+                }
+                if let Ok(dir) = app.path().app_cache_dir() {
+                    photos::init(dir);
+                }
             }
             tasks::init(app.handle());
             // Scans let a waiting viewer have the database first.
@@ -239,6 +259,7 @@ pub fn run() {
             platform::set_system_bars,
             platform::storage_roots,
             platform::system_pick,
+            photos::photo_albums,
             platform::browse_dir,
             media_base_url,
         ])

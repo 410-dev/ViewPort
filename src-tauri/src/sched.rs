@@ -456,6 +456,12 @@ impl MediaDriver for Paced {
     fn local_path(&self, path: &str) -> Option<PathBuf> {
         self.0.local_path(path)
     }
+    fn image_size(&self, path: &str) -> Option<(u32, u32)> {
+        self.0.image_size(path)
+    }
+    fn preview(&self, path: &str, edge: u32, quality: u8) -> Option<vp_driver::Preview> {
+        self.0.preview(path, edge, quality)
+    }
     fn write(&self, path: &str, data: &[u8]) -> vp_driver::Result<()> {
         self.0.write(path, data)
     }

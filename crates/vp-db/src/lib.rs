@@ -400,7 +400,10 @@ impl Db {
 
     pub fn open_with(path: &Path, opts: &DbOptions) -> Result<Self> {
         let conn = Connection::open(path)?;
-        conn.pragma_update(None, "journal_mode", "WAL")?;
+        // WAL needs a shared memory file, and leaves changes in a second file for a while:
+        // not for a drive that can be pulled out or a folder another app synchronizes.
+        let journal = if vp_core::container::is_external(path) { "TRUNCATE" } else { "WAL" };
+        conn.pragma_update(None, "journal_mode", journal)?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         Self::init(conn, opts)
     }

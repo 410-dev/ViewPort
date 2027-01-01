@@ -76,6 +76,8 @@ Cargo 워크스페이스(`crates/*` + `src-tauri`), edition 2024.
   덮어쓰면 `media_replaced`(트리거가 썸네일·분석·변환본 정리)·얼굴 상자·구간 반복을 옮기고 `media::forget`으로 캐시를 비운다.
 - `projects.rs`: Pro 편집의 비디오 프로젝트(번들 `projects/`의 파일, 잠긴 번들은 암호화): 목록·저장·링크 재연결, 폴더로 내보내기·가져오기(같은 파일은 링크),
   렌더링(FFmpeg `vp_media::project`, Android Media3 `ProjectRenderer.kt`). 모델과 `RenderPlan`은 `vp_core::project`(ARCHITECTURE 'Pro 편집').
+- iOS 네이티브 기능은 `src-tauri/ios/native.m`(C 함수, `build.rs`가 컴파일) ↔ `ios.rs`. 메인 스레드에서 부르지 않는다. `@available`은 Rust 링크에서
+  실패하므로 `respondsToSelector:`로 확인한다. `photos.rs`: 사진 앨범 소스(드라이버 `photos`, iOS만 등록, 읽기 전용).
 - `dedup.rs`: 중복 파일 찾기(크기 → 앞뒤 해시 → 전체 SHA-256, 샤드는 저장된 해시, `media_hash` 캐시)와 처리(삭제,
   샤드 안 공간 최적화 = `Shard::link` 공유 본문), 기록(`dup_report`, 라이브러리에만).
 
@@ -282,7 +284,8 @@ Windows가 아닌 환경(원격 Linux 세션 등)에서 작업할 때는 **APK �
   결과: `target/universal-apple-darwin/release/bundle/dmg/`. APK 빌드와 같은 클론을 쓰므로 동시에 돌리지 않는다.
 - **iOS·iPadOS**: `scripts/adhoc.sh` → `dist/ViewPort-adhoc.ipa`(등록한 기기에만 설치). 기기 등록·설치·제약은 `docs/ios-install.md`.
   TestFlight 는 `scripts/testflight.sh`(새 버전)와 ShipYard 앱(`shipyard status viewport`, 60일마다 마지막 업로드의 보관본을 빌드 번호만 바꿔 다시 올림. 따로 예약하지 않는다).
-  iPadOS WebView의 UA는 Mac이므로 기기 판별은 `platform.ts`의 `isMobile`만 쓴다. iOS 저장소는 앱의 Documents 하나다.
+  iPadOS WebView의 UA는 Mac이므로 기기 판별은 `platform.ts`의 `isMobile`만 쓴다. iOS 저장소는 앱의 Documents와,
+  시스템 선택기로 고른 앱 밖의 폴더다(`ios.rs`의 `places`: 북마크로 다시 연다).
   앱을 업데이트하면 앱 폴더의 절대 경로가 바뀌므로 저장해 둔 경로는 `vp_core::container::current`를 거쳐 읽는다.
   번들 ID는 iOS만 `dev.hysong.viewport`다(`src-tauri/tauri.ios.conf.json`). `com.viewport.app`은 다른 개발자가 Apple에 이미 등록했다.
   다른 플랫폼은 기존 설치·데이터 때문에 `com.viewport.app`을 유지한다.

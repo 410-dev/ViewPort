@@ -1493,6 +1493,23 @@ const en: Record<Key, string> = {
   "set.dedupRead": "Read size",
   "set.dedupCompact": "Compact shards afterwards",
   "set.dedupCompact.help": "Shards where duplicates were deleted or now share space are compacted right away to give the disk space back.",
+  "side.addPhotos": "Photo albums",
+  "pick.elsewhere": "Other location",
+  "pick.elsewhereHint": "Folders outside the app: iCloud Drive, USB drives and more. Once picked, a folder stays in the list.",
+  "src.driver.photos": "Photo album",
+  "photos.title": "Add photo albums",
+  "photos.all": "All photos",
+  "photos.hidden": "Hidden",
+  "photos.added": "Added",
+  "photos.add": "Add ({n})",
+  "photos.denied": "Access to Photos is off. Allow it in Settings › Apps › ViewPort › Photos.",
+  "photos.limited": "Only the photos you selected are visible. For whole albums, allow full access in Settings › Apps › ViewPort › Photos.",
+  "photos.hiddenLocked": "Empty or locked. iOS does not show a locked Hidden album to apps. Turn off Face ID (passcode) for the Hidden album in Settings › Apps › Photos to add it.",
+  "photos.hiddenNote": "Adding the Hidden album stores thumbnails of its photos in this bundle. Locking the bundle encrypts them.",
+  "photos.readOnly": "Photos are only read. Tags and ratings are kept in the bundle; the Photos app is not changed.",
+  "set.photoCopies": "Photo album copies",
+  "set.photoCopies.help": "Temporary copies made when opening originals from photo albums are kept up to this size.",
+  "edit.noVideoIos": "Editing videos is not supported on iPhone and iPad yet",
 };
 
 export default en;

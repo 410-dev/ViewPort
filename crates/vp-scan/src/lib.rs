@@ -688,6 +688,9 @@ impl Scanner<'_> {
     /// covers almost every file; a JPEG with more metadata than that before its frame
     /// header reads one more window where the header is.
     fn probe_image(&self, path: &str) -> Dims {
+        if let Some((w, h)) = self.driver.image_size(path) {
+            return Dims::Size(w, h);
+        }
         let Ok(reader) = self.driver.open(path) else { return Dims::Failed };
         let len = reader.len();
         let window = (self.settings.header_probe_bytes.max(64) as u64).min(len) as usize;

@@ -66,6 +66,9 @@ export const TUNES: Record<string, string> = {
 /** Touch gestures: settings with no effect on desktops. */
 export const MOBILE_ONLY = new Set(["experimental.swipe_hold_rating", "experimental.hold_tags"]);
 
+/** Settings that only matter on iPhone and iPad. */
+export const IOS_ONLY = new Set(["hardware.photo_copies_bytes"]);
+
 /** Settings with no effect on phones and tablets (WebView switches, windows, tray, FFmpeg). */
 export const DESKTOP_ONLY = new Set([
   "privacy.panic_hide",
@@ -731,6 +734,14 @@ export const SECTIONS: Section[] = [
             ...app({ path: "hardware.cache_limit_bytes", label: "set.cacheLimit", help: "set.cacheLimit.help" }),
             min: 0,
             step: 64,
+            scale: 1024 ** 2,
+            unit: "MB",
+          },
+          {
+            kind: "number",
+            ...app({ path: "hardware.photo_copies_bytes", label: "set.photoCopies", help: "set.photoCopies.help" }),
+            min: 0,
+            step: 128,
             scale: 1024 ** 2,
             unit: "MB",
           },

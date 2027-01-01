@@ -65,7 +65,8 @@
   import Icon from "./ui/Icon.svelte";
   import ViewerShell from "./ViewerShell.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { isMobile } from "./platform";
+  import { isIOS, isMobile } from "./platform";
+  import PhotosDialog from "./PhotosDialog.svelte";
   import { broadcast, onSync } from "./sync";
   import { briefs, goneListeners, invalidate } from "./views/briefs.svelte";
   import { groups, type TempGroup } from "./groups.svelte";
@@ -155,6 +156,7 @@
   let showFiles = $state(false);
   let sourceDialog = $state<{ source: SourceRow | null } | null>(null);
   let shardDialog = $state(false);
+  let photosDialog = $state(false);
   /** Source id of the shard being managed (or unlocked). */
   let shardPanel = $state<number | null>(null);
   let shards = $state<Record<number, ShardStatus>>({});
@@ -702,7 +704,7 @@
   let toolbar: Toolbar;
   function onKey(e: KeyboardEvent) {
     if (embedded && !embedded.active) return;
-    if (!settings || viewing || modal || savingCurrent || copying || showSettings || showPeople || showDedup || sourceDialog || shardDialog || shardPanel !== null) return;
+    if (!settings || viewing || modal || savingCurrent || copying || showSettings || showPeople || showDedup || sourceDialog || shardDialog || photosDialog || shardPanel !== null) return;
     const k = settings.keys;
     if (matches(e, k.focus_search)) toolbar?.focusSearch();
     else if (matches(e, k.query_editor)) modal = { editing: null };
@@ -1149,6 +1151,7 @@
         onaddfolder={addFolder}
         onaddnetwork={() => (sourceDialog = { source: null })}
         onaddshard={() => (shardDialog = true)}
+        onaddphotos={isIOS ? () => (photosDialog = true) : undefined}
         onrescan={(s) => api.scanSource(s.id)}
         onedit={(s) => (s.driver === "shard" ? (shardPanel = s.id) : (sourceDialog = { source: s }))}
         onremove={removeSource}
@@ -1223,6 +1226,7 @@
             <Icon name="folderPlus" size={36} stroke={1.2} />
             <p>{t("lib.empty")}</p>
             <button class="btn primary" onclick={addFolder}><Icon name="plus" size={14} />{t("side.addFolder")}</button>
+            {#if isIOS}<button class="btn" onclick={() => (photosDialog = true)}><Icon name="image" size={14} />{t("side.addPhotos")}</button>{/if}
           </div>
         {:else if settings}
           {#if ids.length === 0 && folders.length === 0 && view.key !== "tree" && (searching || !searched)}
@@ -1491,6 +1495,20 @@
     onclose={() => (sourceDialog = null)}
     ondone={async (s) => {
       sourceDialog = null;
+      await refreshSources();
+      broadcast("sources");
+      selected = s.id;
+      runSearch(false);
+    }}
+  />
+{/if}
+
+{#if photosDialog}
+  <PhotosDialog
+    {sources}
+    onclose={() => (photosDialog = false)}
+    ondone={async (s) => {
+      photosDialog = false;
       await refreshSources();
       broadcast("sources");
       selected = s.id;

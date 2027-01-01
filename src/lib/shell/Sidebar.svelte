@@ -42,6 +42,7 @@
     ondedup,
     onprojects,
     onfiles,
+    onaddphotos,
     onsettings,
     onclose,
     onsave,
@@ -93,6 +94,8 @@
     onprojects?: () => void;
     /** Opens the file browser (Pro editor turned on). */
     onfiles?: () => void;
+    /** iOS: adds albums of the photo library. */
+    onaddphotos?: () => void;
     onsettings: () => void;
     onclose: () => void;
     onsave: () => void;
@@ -245,6 +248,15 @@
               onaddfolder();
             }}><Icon name="folderPlus" size={15} /><span class="label">{t("side.addFolder")}</span></button
           >
+          {#if onaddphotos}
+            <button
+              class="item"
+              onclick={() => {
+                addMenu = false;
+                onaddphotos();
+              }}><Icon name="image" size={15} /><span class="label">{t("side.addPhotos")}</span></button
+            >
+          {/if}
           <button
             class="item"
             onclick={() => {
@@ -284,7 +296,7 @@
                   : s.root}
           >
             <span class="icons">
-              <Icon name={s.driver === "shard" ? "archive" : s.driver === "local" || s.driver === "bundle" ? "folder" : "server"} size={15} />
+              <Icon name={s.driver === "shard" ? "archive" : s.driver === "photos" ? "image" : s.driver === "local" || s.driver === "bundle" ? "folder" : "server"} size={15} />
               {#if replicaOf != null}<span class="badge"><Icon name="mirror" size={12} /></span>{/if}
             </span>
             <span class="name">

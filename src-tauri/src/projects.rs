@@ -730,7 +730,7 @@ fn render(
         return Err(CmdError::new("empty_project", "there is nothing on the tracks"));
     }
     let ff = ws.ffmpeg();
-    if ff.is_none() && !crate::platform::media_available() {
+    if ff.is_none() && !crate::platform::editing_available() {
         return Err(CmdError::new("no_ffmpeg", "rendering needs FFmpeg"));
     }
     let source = ws.read_db.lock().unwrap().source(source_id)?.ok_or_else(|| CmdError::new("not_found", "source"))?;

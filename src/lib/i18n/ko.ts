@@ -1492,6 +1492,23 @@ const ko = {
   "set.dedupRead": "읽기 단위",
   "set.dedupCompact": "정리 후 샤드 압축",
   "set.dedupCompact.help": "중복을 삭제하거나 공간 최적화한 샤드를 바로 압축해 디스크 공간을 돌려받습니다.",
+  "side.addPhotos": "사진 앨범",
+  "pick.elsewhere": "다른 위치",
+  "pick.elsewhereHint": "iCloud Drive, USB 드라이브 등 앱 밖의 폴더. 한 번 고르면 다음부터 목록에 나옵니다.",
+  "src.driver.photos": "사진 앨범",
+  "photos.title": "사진 앨범 추가",
+  "photos.all": "전체 사진",
+  "photos.hidden": "숨김",
+  "photos.added": "추가됨",
+  "photos.add": "추가 ({n})",
+  "photos.denied": "사진 접근이 꺼져 있습니다. 설정 앱 › 앱 › ViewPort › 사진에서 접근을 허용해 주세요.",
+  "photos.limited": "지금은 선택한 사진만 볼 수 있습니다. 전체 앨범을 쓰려면 설정 앱 › 앱 › ViewPort › 사진에서 전체 접근을 허용해 주세요.",
+  "photos.hiddenLocked": "비어 있거나 잠겨 있습니다. 잠긴 숨김 앨범은 iOS가 앱에 보여 주지 않습니다. 설정 앱 › 앱 › 사진에서 숨김 앨범에 Face ID(암호)를 쓰지 않도록 바꾸면 추가할 수 있습니다.",
+  "photos.hiddenNote": "숨김 앨범을 추가하면 사진의 썸네일이 이 번들에 저장됩니다. 번들을 잠그면 암호화됩니다.",
+  "photos.readOnly": "사진은 읽기만 합니다. 태그와 점수는 번들에 저장되고 사진 앱은 바뀌지 않습니다.",
+  "set.photoCopies": "사진 앨범 사본 용량",
+  "set.photoCopies.help": "사진 앨범의 원본을 열 때 만드는 임시 사본을 이 용량까지 보관합니다.",
+  "edit.noVideoIos": "iPhone과 iPad에서는 영상 편집을 아직 지원하지 않습니다",
 } as const;
 
 export type Key = keyof typeof ko;

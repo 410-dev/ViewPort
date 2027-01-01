@@ -694,5 +694,15 @@ UI에 전달되며 작업별로 `progress.emit_interval_ms` 간격으로 제한�
   범위 요청이 모두 실패하고, 응답 본문을 통째로 Java 배열로 복사한다. 그래서 Android는 `media_server.rs`의 루프백 HTTP 서버
   (`127.0.0.1`, 무작위 포트, 경로의 무작위 토큰)로 원본을 제공하고 응답 코드는 `media::answer`를 공유한다. 영상 응답은
   모든 플랫폼에서 `cache.stream_chunk_bytes` 단위로 자른다.
+- iOS(`ios/native.m` ↔ `ios.rs`):
+  - **앱 밖의 폴더**: `system_pick`이 폴더 선택기를 띄우고 북마크를 기기 설정 `places.json`에 남긴다. 시작할 때, 그리고 연결이 끊긴 동안
+    소스 연결 확인 때마다(최대 5초 간격) 북마크로 다시 연다. 북마크가 가리키는 경로가 바뀌면 이전 경로를 모두 새 경로로 이어
+    (`vp_core::container::moved`) 저장된 소스·최근 번들 경로가 그대로 통한다. 앱 밖의 번들 DB는 WAL 대신 `TRUNCATE` 저널로 연다.
+  - **사진 앨범**(`photos.rs`, 드라이버 `photos`): 소스 하나 = 앨범 하나, 평평한 읽기 전용 폴더. 항목 이름에 보관함 식별자 12자리를 붙여
+    이름이 겹치거나 앨범 구성이 바뀌어도 경로(태그·통계의 기준)가 변하지 않게 한다. 크기는 `MediaDriver::image_size`, 썸네일은
+    `MediaDriver::preview`로 받아 원본을 읽지 않는다. 원본은 영상이면 보관함 파일을 직접, 사진이면 캐시 폴더의 사본
+    (`hardware.photo_copies_bytes`까지)으로 연다. 접근이 거부되거나 숨김 앨범이 잠기면 빈 목록이 아니라 오프라인으로 다룬다
+    (빈 목록이면 모든 항목이 사라진 것으로 기록된다).
+  - 이미지 축소·영상 분석·프레임은 ImageIO와 AVFoundation. 영상 편집과 렌더링은 없다(`platform::editing_available`).
 - 뷰어 전체 화면은 모바일에서 시스템 바 숨김이고, 데스크톱 전용 설정(`schema.ts`의 `DESKTOP_ONLY`)은 설정 패널에서 숨긴다.
 

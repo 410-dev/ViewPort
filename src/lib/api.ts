@@ -429,6 +429,8 @@ export interface AppSettings {
     encoders: string[];
     /** Upper bound for any bundle's memory cache on this device (0 = no limit). */
     cache_limit_bytes: number;
+    /** iOS: disk space for copies of pictures read from the photo library. */
+    photo_copies_bytes: number;
     scheduler: SchedulerMode;
     viewer_share_performance: number;
     viewer_share_predictive: number;
@@ -1164,9 +1166,24 @@ export interface PlatformInfo {
 }
 
 export interface StorageRoot {
-  kind: "internal" | "external" | "app" | "home";
+  kind: "internal" | "external" | "app" | "picked" | "home";
   name: string;
   path: string;
+}
+
+/** An album of the iOS photo library (`src-tauri/src/photos.rs`). */
+export interface PhotoAlbum {
+  id: string;
+  /** Empty for the whole library. */
+  name: string;
+  count: number;
+  /** The Hidden album; 0 items also means it is locked. */
+  hidden: boolean;
+}
+
+export interface PhotoAlbums {
+  access: "ask" | "denied" | "limited" | "granted";
+  albums: PhotoAlbum[];
 }
 
 /** A pick from the OS document picker (`system_pick`). */
@@ -1231,6 +1248,8 @@ export const platformApi = {
   setSystemFullscreen: (on: boolean) => invoke<void>("set_system_fullscreen", { on }),
   setSystemBars: (dark: boolean, background: string) => invoke<void>("set_system_bars", { dark, background }),
   storageRoots: () => invoke<StorageRoot[]>("storage_roots"),
+  /** Asks for access to the photo library first. */
+  photoAlbums: () => invoke<PhotoAlbums>("photo_albums"),
   systemPick: (mode: "file" | "folder") => invoke<SystemPick>("system_pick", { mode }),
   browseDir: (path: string, files: boolean, extensions: string[] = []) => invoke<DirListing>("browse_dir", { path, files, extensions }),
 };

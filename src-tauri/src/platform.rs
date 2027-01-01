@@ -243,10 +243,11 @@ mod imp {
 mod imp {
     use std::path::Path;
 
+    #[cfg(not(target_os = "ios"))]
     use super::OsProbe;
 
     pub fn media_available() -> bool {
-        false
+        cfg!(target_os = "ios")
     }
 
     pub fn storage_granted() -> bool {
@@ -261,6 +262,14 @@ mod imp {
         None
     }
 
+    #[cfg(target_os = "ios")]
+    pub fn system_pick(mode: &str) -> Result<super::SystemPick, String> {
+        let path = crate::ios::places::pick(mode != "file");
+        let readable = path.as_ref().is_some_and(|p| std::fs::File::open(p).is_ok());
+        Ok(super::SystemPick { cancelled: path.is_none(), path, readable, copied: false })
+    }
+
+    #[cfg(not(target_os = "ios"))]
     pub fn system_pick(_mode: &str) -> Result<super::SystemPick, String> {
         Ok(super::SystemPick { cancelled: true, ..Default::default() })
     }
@@ -269,6 +278,10 @@ mod imp {
 
     pub fn system_bars(_dark: bool, _background: &str) {}
 
+    #[cfg(target_os = "ios")]
+    pub use crate::ios::{frame, probe, scaled_image};
+
+    #[cfg(not(target_os = "ios"))]
     pub fn probe(_path: &Path) -> Option<OsProbe> {
         None
     }
@@ -277,10 +290,12 @@ mod imp {
         None
     }
 
+    #[cfg(not(target_os = "ios"))]
     pub fn frame(_path: &Path, _at_ms: i64, _max_edge: u32, _quality: u8, _exact: bool) -> Option<Vec<u8>> {
         None
     }
 
+    #[cfg(not(target_os = "ios"))]
     pub fn scaled_image(_path: &Path, _max_edge: u32, _quality: u8) -> Option<super::ScaledImage> {
         None
     }
@@ -304,6 +319,11 @@ mod imp {
     ) -> Result<(), String> {
         Err("no media framework".into())
     }
+}
+
+/// Whether the OS can cut and render videos here (without FFmpeg).
+pub fn editing_available() -> bool {
+    cfg!(target_os = "android") && media_available()
 }
 
 pub use imp::{edit_video, frame, media_available, probe, render_project, scaled_image};
@@ -420,7 +440,8 @@ mod ios {
 
 #[derive(Serialize, Deserialize)]
 pub struct StorageRoot {
-    /// "internal", "external", "app" (the app's own folder) or "home"; the UI names it.
+    /// "internal", "external", "app" (the app's own folder), "picked" (iOS: `system_pick`)
+    /// or "home"; the UI names it.
     pub kind: String,
     pub name: String,
     pub path: String,
@@ -428,7 +449,7 @@ pub struct StorageRoot {
 
 /// Where the in-app file browser starts: the device's shared storage volumes and, on
 /// Android, the app's own folder, which needs no storage access. iOS: the app's Documents
-/// folder only (the sandbox opens nothing else by path).
+/// folder and the folders picked with [`system_pick`] (the sandbox opens nothing else).
 #[tauri::command]
 pub async fn storage_roots() -> Vec<StorageRoot> {
     tauri::async_runtime::spawn_blocking(|| imp::storage_roots().unwrap_or_else(fallback_roots)).await.unwrap_or_default()
@@ -465,6 +486,8 @@ fn fallback_roots() -> Vec<StorageRoot> {
             let _ = std::fs::create_dir_all(&docs);
             roots.push(StorageRoot { kind: "app".into(), name: String::new(), path: docs.display().to_string() });
         }
+        #[cfg(target_os = "ios")]
+        roots.extend(crate::ios::places::roots());
     } else if let Some(home) = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }) {
         roots.push(StorageRoot { kind: "home".into(), name: String::new(), path: PathBuf::from(home).display().to_string() });
     }
@@ -487,8 +510,8 @@ pub struct SystemPick {
     pub copied: bool,
 }
 
-/// The OS document picker (Android: the Storage Access Framework), the last resort when
-/// the in-app browser cannot read a folder. `mode` is "file" or "folder".
+/// The OS document picker. Android (the Storage Access Framework): the last resort when the
+/// in-app browser cannot read a folder. iOS: the way to folders outside the app. `mode` is "file" or "folder".
 #[tauri::command]
 pub async fn system_pick(mode: String) -> CmdResult<SystemPick> {
     tauri::async_runtime::spawn_blocking(move || imp::system_pick(&mode))

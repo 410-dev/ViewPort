@@ -43,7 +43,7 @@
   import { fullscreenChanged, immersive } from "./immersive.svelte";
   import { ZoomPan } from "./zoom.svelte";
   import { onBack } from "./back.svelte";
-  import { isMobile } from "./platform";
+  import { isIOS, isMobile } from "./platform";
   import { reportBroken } from "./views/briefs.svelte";
   import { heading, lookahead } from "./lookahead";
   import { keepDecoded } from "./decoded";
@@ -350,7 +350,7 @@
     const b = cur;
     if (!b) return;
     if (b.kind === "video" ? !canEditVideo : b.kind !== "image" || !EDITABLE_IMAGES.has(b.ext.toLowerCase())) {
-      showNotice(b.kind === "video" ? t("edit.noVideo") : t("edit.unsupported"), true);
+      showNotice(b.kind === "video" ? t(isIOS ? "edit.noVideoIos" : "edit.noVideo") : t("edit.unsupported"), true);
       return;
     }
     video?.pause();

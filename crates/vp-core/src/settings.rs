@@ -1223,6 +1223,8 @@ pub struct HardwareSettings {
     /// Upper bound for any bundle's memory cache on this device (0 = no limit). Bundle
     /// settings travel between devices; a phone should not take a desktop-sized cache.
     pub cache_limit_bytes: u64,
+    /// iOS: disk space for copies of pictures read from the photo library.
+    pub photo_copies_bytes: u64,
     /// How disk reads and decoding are shared between the viewer, the thumbnailer and
     /// background work (scans, hashing, copies), and how far the viewer reads ahead.
     pub scheduler: SchedulerMode,
@@ -1307,6 +1309,7 @@ impl Default for HardwareSettings {
             video_encode: true,
             encoders: encoders.iter().map(|e| e.to_string()).collect(),
             cache_limit_bytes: if MOBILE { 512 * MIB } else { 0 },
+            photo_copies_bytes: 1024 * MIB,
             scheduler: SchedulerMode::Predictive,
             viewer_share_performance: 0.7,
             viewer_share_predictive: 0.5,

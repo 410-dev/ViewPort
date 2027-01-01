@@ -57,6 +57,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        NSPhotoLibraryUsageDescription: Albums you choose are shown as sources in your library.
+        PHPhotoLibraryPreventAutomaticLimitedAccessAlert: true
         # Shows the app's Documents folder in the Files app and Finder (media goes in there)
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

@@ -6,7 +6,7 @@
   import { fmtBytes } from "../format";
   import { t } from "../i18n.svelte";
   import { picker, type PickRequest } from "../pick.svelte";
-  import { isAndroid } from "../platform";
+  import { isAndroid, isIOS } from "../platform";
   import Icon from "./Icon.svelte";
 
   /** In-app file / folder browser for platforms without usable native dialogs (see `pick.svelte.ts`). */
@@ -36,6 +36,8 @@
         ? t("pick.home")
         : r.kind === "app"
           ? t("pick.app")
+          : r.kind === "picked"
+            ? r.name
           : t("pick.external", { name: r.name });
 
   /** The current path shown from its storage root: "Internal storage / DCIM / Camera". */
@@ -105,8 +107,13 @@
       return;
     }
     // A copied file (`res.copied`) shows its app-folder path wherever the pick is displayed.
-    if (mode === "save") await go(res.path);
-    else done(res.path);
+    // iOS: the folder joins the places to choose from; go on browsing there unless it is
+    // already what was asked for.
+    const bundle = !!pickSuffix && res.path.toLowerCase().endsWith(pickSuffix);
+    if (mode === "save" || (isIOS && pickSuffix && !bundle)) {
+      roots = await platformApi.storageRoots().catch(() => roots);
+      await go(res.path);
+    } else done(res.path);
   }
 
 
@@ -189,11 +196,17 @@
       {/if}
     </div>
 
-    {#if mode === "file" && isAndroid}
+    {#if mode === "file" && (isAndroid || isIOS)}
       <footer>
         <span class="grow"></span>
-        <button class="btn" onclick={systemPick}>{t("pick.system")}</button>
+        <button class="btn" onclick={systemPick}>{t(isIOS ? "pick.elsewhere" : "pick.system")}</button>
       </footer>
+    {/if}
+    {#if isIOS && mode !== "file"}
+      <div class="elsewhere">
+        <button class="btn" onclick={systemPick}><Icon name="hardDrive" size={14} />{t("pick.elsewhere")}</button>
+        <span class="hint">{t("pick.elsewhereHint")}</span>
+      </div>
     {/if}
     {#if mode !== "file"}
       <footer>
@@ -232,6 +245,22 @@
   .roots .chip.on {
     background: var(--accent-soft);
     color: var(--accent);
+  }
+  .elsewhere {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .elsewhere .btn {
+    flex-shrink: 0;
+  }
+  .elsewhere .hint {
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--faint);
   }
   .pathbar {
     display: flex;

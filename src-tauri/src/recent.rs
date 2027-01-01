@@ -67,6 +67,9 @@ pub fn save_app_settings(app: &AppHandle, s: &AppSettings) -> std::io::Result<()
 }
 
 pub fn list(app: &AppHandle) -> Vec<String> {
+    // Bundles outside the app can be read once their places are open again.
+    #[cfg(target_os = "ios")]
+    crate::ios::places::retry();
     let Some(p) = path(app) else { return Vec::new() };
     let items: Vec<String> = std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     items.into_iter().map(vp_core::container::current).collect()

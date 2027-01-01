@@ -9,6 +9,9 @@ export const isMobile = isIPad || /Android|iPhone|iPod/i.test(ua);
 /** Android: native folder dialogs are missing (see `pick.svelte.ts`) and there is a back button. */
 export const isAndroid = /Android/i.test(ua);
 
+/** iPhone and iPad: folders outside the app through the Files picker, the photo library as a source. */
+export const isIOS = isMobile && !isAndroid;
+
 let label: string | null = null;
 /** Label of this window: `main`, `viewer-N` or `library-N`. */
 export function windowLabel(): string {

@@ -1378,7 +1378,7 @@ pub fn driver_kinds(state: State<'_, AppState>) -> Vec<DriverKind> {
     let mut kinds: Vec<DriverKind> = state
         .drivers
         .kinds()
-        .filter(|k| *k != "local" && *k != crate::shards::DRIVER)
+        .filter(|k| *k != "local" && *k != crate::shards::DRIVER && *k != crate::photos::DRIVER)
         .filter_map(|k| state.drivers.get(k).ok().map(|f| DriverKind { kind: k.into(), fields: f.config_schema() }))
         .collect();
     kinds.sort_by(|a, b| a.kind.cmp(&b.kind));
@@ -1387,6 +1387,10 @@ pub fn driver_kinds(state: State<'_, AppState>) -> Vec<DriverKind> {
 
 fn check_connect(drivers: &vp_driver::DriverRegistry, driver: &str, root: &str, config: &serde_json::Value) -> CmdResult<usize> {
     let d = drivers.get(driver)?.connect(root, config)?;
+    if driver == crate::photos::DRIVER {
+        // Connecting checked the album; listing a large one takes a while and the scan does it.
+        return Ok(0);
+    }
     Ok(d.list("")?.len())
 }
 

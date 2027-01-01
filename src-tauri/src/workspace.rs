@@ -557,6 +557,11 @@ impl Workspace {
     /// folder). Their items are left out of searches. Network sources are not probed here:
     /// that could block for the connection timeout.
     pub fn offline_sources(&self) -> Vec<i64> {
+        // A drive plugged in again may be at another path: connect anew.
+        #[cfg(target_os = "ios")]
+        if crate::ios::places::retry() {
+            self.drivers.lock().unwrap().clear();
+        }
         let sources = self.read_db.lock().unwrap().sources().unwrap_or_default();
         sources
             .iter()
@@ -571,6 +576,8 @@ impl Workspace {
                     self.shard_root(s).ok()
                 } else if s.driver == "local" {
                     Some(PathBuf::from(&s.root))
+                } else if s.driver == crate::photos::DRIVER {
+                    return !crate::photos::available(&s.root);
                 } else {
                     return false;
                 };
@@ -739,6 +746,18 @@ impl Workspace {
                 })?;
             }
             return Ok(Some((data, mime)));
+        }
+        // The photo library has pictures of its items ready.
+        let source = self.read_db.lock().unwrap().source(loc.source_id)?;
+        if let Some(source) = source.filter(|s| s.driver == crate::photos::DRIVER) {
+            let _generating = GENERATING.guard();
+            if let Some(p) = self.driver(registry, &source)?.preview(&loc.rel_path, settings.max_edge_px, settings.quality) {
+                let t = vp_thumb::Thumb { data: p.jpeg, width: p.width, height: p.height, mime: "image/jpeg" };
+                if let Some(row) = self.keep_thumb(None, &loc.rel_path, &t)? {
+                    record(row)?;
+                }
+                return Ok(Some((t.data, t.mime.into())));
+            }
         }
         if loc.kind == MediaKind::Video {
             let _generating = GENERATING.guard();

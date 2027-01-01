@@ -93,6 +93,13 @@ pub trait MediaReader: Send + Sync {
     }
 }
 
+/// See [`MediaDriver::preview`].
+pub struct Preview {
+    pub jpeg: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
 pub trait MediaDriver: Send + Sync {
     /// The factory kind that created this driver (`local`, `smb`, ...).
     fn kind(&self) -> &'static str;
@@ -105,6 +112,16 @@ pub trait MediaDriver: Send + Sync {
     /// A local file path for `path`, if the driver is backed by the local file system.
     /// Lets tools such as FFmpeg seek directly instead of reading a stream.
     fn local_path(&self, _path: &str) -> Option<std::path::PathBuf> {
+        None
+    }
+
+    /// Pixel size of an image, if known without reading the file.
+    fn image_size(&self, _path: &str) -> Option<(u32, u32)> {
+        None
+    }
+
+    /// A picture of an image or video at most `edge` px long, if the storage has one ready.
+    fn preview(&self, _path: &str, _edge: u32, _quality: u8) -> Option<Preview> {
         None
     }
 

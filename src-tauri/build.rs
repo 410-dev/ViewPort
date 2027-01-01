@@ -12,5 +12,17 @@ fn main() {
         println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
         println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
     }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
+        println!("cargo:rerun-if-changed=ios/native.m");
+        // Modules link the system frameworks by themselves.
+        cc::Build::new()
+            .file("ios/native.m")
+            .flag("-fobjc-arc")
+            .flag("-fmodules")
+            .flag("-Wno-deprecated-declarations")
+            .flag("-Wno-unused-parameter")
+            .flag("-Wno-unguarded-availability-new")
+            .compile("viewport_ios");
+    }
     tauri_build::try_build(attributes).expect("tauri build");
 }
