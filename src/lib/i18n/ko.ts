@@ -1509,6 +1509,11 @@ const ko = {
   "set.photoCopies": "사진 앨범 사본 용량",
   "set.photoCopies.help": "사진 앨범의 원본을 열 때 만드는 임시 사본을 이 용량까지 보관합니다.",
   "edit.noVideoIos": "iPhone과 iPad에서는 영상 편집을 아직 지원하지 않습니다",
+  "task.icloud": "iCloud에서 원본 받기",
+  "viewer.cloudLoading": "iCloud에서 원본을 받는 중",
+  "viewer.cloudFailed": "원본이 iCloud에 있어 지금 열 수 없습니다. 인터넷 연결을 확인해 주세요.",
+  "viewer.cloudRetry": "다시 시도",
+  "panel.cannotPreviewIos": "미리 볼 수 없습니다. iCloud에 있는 원본은 뷰어에서 열면 받습니다.",
 } as const;
 
 export type Key = keyof typeof ko;

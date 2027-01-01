@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { api, asCmdError, displayUrl, mediaUrl, thumbUrl } from "../api";
   import { pickFolder } from "../pick.svelte";
   import { fmtBytes, fmtDuration } from "../format";
   import { t } from "../i18n.svelte";
+  import { isIOS } from "../platform";
   import { prefs, ui } from "../prefs.svelte";
   import { fraction, tasks } from "../tasks.svelte";
   import Icon from "../ui/Icon.svelte";
@@ -39,6 +41,15 @@
     if (current == null) return;
     const timer = setTimeout(() => (armed = current), ui().preview_delay_ms);
     return () => clearTimeout(timer);
+  });
+
+  /** The original of this item just came from iCloud: it can be shown now. */
+  const arrived = $derived(tasks.list.some((x) => x.kind === "icloud" && x.media_id === id && x.state === "done"));
+  let epoch = $state(0);
+  $effect(() => {
+    if (!arrived) return;
+    failed = false;
+    epoch = untrack(() => epoch) + 1;
   });
 
   const tooBig = $derived(!!b && ui().preview_max_bytes > 0 && b.size > ui().preview_max_bytes && forced !== b.id);
@@ -79,7 +90,7 @@
         <img class="thumb" src={thumbUrl(b.id)} alt="" />
       {/if}
       {#if show}
-        {#key b.id}
+        {#key `${b.id}:${epoch}`}
           {#if b.kind === "video"}
             <!-- svelte-ignore a11y_media_has_caption -->
             <video
@@ -120,7 +131,7 @@
           </span>
         </span>
       {:else if failed}
-        <span class="overlay note"><Icon name="alert" size={14} />{t("panel.cannotPreview")}</span>
+        <span class="overlay note"><Icon name="alert" size={14} />{t(isIOS ? "panel.cannotPreviewIos" : "panel.cannotPreview")}</span>
       {:else if show && !loaded}
         <span class="loading">
           <span class="spinner"></span>
@@ -310,5 +321,15 @@
     align-content: center;
     gap: 8px;
     color: var(--faint);
+  }
+  /* A sentence, not a button: wraps in a narrow panel. */
+  .overlay.note {
+    height: auto;
+    width: max-content;
+    max-width: calc(100% - 24px);
+    padding-block: 6px;
+    white-space: normal;
+    line-height: 1.4;
+    text-align: left;
   }
 </style>

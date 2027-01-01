@@ -267,6 +267,34 @@
   }
 
 
+  // iCloud: the original of the current item is being downloaded, or could not be.
+  const cloudTask = $derived(tasks.list.find((x) => x.kind === "icloud" && x.media_id === id && x.state === "running") ?? null);
+  const cloudFailed = new SvelteSet<number>();
+  /** Pictures whose last load failed: hidden, so the thumbnail shows without a broken-image mark. */
+  const broken = new SvelteSet<number>();
+  $effect(() => {
+    for (const x of tasks.list) {
+      if (x.kind !== "icloud" || x.media_id === null) continue;
+      const m = x.media_id;
+      if (x.state === "failed") untrack(() => cloudFailed.add(m));
+      else
+        untrack(() => {
+          cloudFailed.delete(m);
+          // The request may have given up waiting before the download was done.
+          if (x.state === "done") {
+            retryFailed(`m:${m}`);
+            if (m === id) error = false;
+          }
+        });
+    }
+  });
+  function retryCloud(m: number) {
+    cloudFailed.delete(m);
+    error = false;
+    if (failed.has(`m:${m}`)) retryFailed(`m:${m}`);
+    else reload(`m:${m}`);
+  }
+
   // A slow read of the current file shows its progress in the HUD.
   const loadingTask = $derived(tasks.list.find((x) => x.kind === "read" && x.media_id === id && x.state === "running") ?? null);
 
@@ -1656,6 +1684,7 @@
             {/if}
             <!-- Neighbouring videos show their thumbnail until they become current. -->
             <img
+              class:broken={b.kind === "image" && broken.has(s.id)}
               src={b.kind === "video" ? again(`t:${s.id}`, thumbUrl(s.id)) : imageSrc(b)}
               alt={b.name}
               draggable="false"
@@ -1663,6 +1692,7 @@
               onload={(e) => {
                 loadDone(`${b.kind === "video" ? "t" : "m"}:${s.id}`);
                 if (b.kind !== "image") return;
+                broken.delete(s.id);
                 const img = e.currentTarget as HTMLImageElement;
                 if (s.id === id && !loaded.has(s.id)) noteSlow(s.id, img);
                 loaded.add(s.id);
@@ -1671,6 +1701,7 @@
                 if (s.id === id) zoom.natural = size;
               }}
               onerror={() => {
+                if (b.kind === "image") broken.add(s.id);
                 if (b.kind === "video") loadFailed(`t:${s.id}`);
                 else if (loadFailed(`m:${s.id}`) && s.id === id) error = true;
               }}
@@ -1681,7 +1712,7 @@
     </div>
   </div>
 
-  {#if error && !(cur?.kind === "video")}
+  {#if error && !(cur?.kind === "video") && !(id !== undefined && (cloudTask || cloudFailed.has(id)))}
     <div class="error">{cur?.name ?? known.get(id)?.name ?? ""}: {t("viewer.cannotDisplay")}</div>
   {/if}
 
@@ -1694,6 +1725,20 @@
       <span class="bar"><i style:width="{converting[brief.id].progress * 100}%"></i></span>
       <span class="tabular">{Math.round(converting[brief.id].progress * 100)}%</span>
       <button class="btn sm" onclick={() => api.cancelConvert(brief!.id)}>{t("common.cancel")}</button>
+    </div>
+  {:else if cloudTask}
+    {@const f = fraction(cloudTask)}
+    <div class="banner" role="status" transition:pop={{ base: "translateX(-50%)" }}>
+      <span class="spinner"></span>
+      <span>{t("viewer.cloudLoading")}</span>
+      <span class="bar"><i style:width="{(f ?? 0) * 100}%"></i></span>
+      <span class="tabular">{Math.round((f ?? 0) * 100)}%</span>
+    </div>
+  {:else if id !== undefined && cloudFailed.has(id)}
+    <div class="banner ask" role="alert" transition:pop={{ base: "translateX(-50%)" }} onpointerdown={(e) => e.stopPropagation()} onpointerup={(e) => e.stopPropagation()}>
+      <Icon name="alert" size={16} />
+      <span class="msg">{t("viewer.cloudFailed")}</span>
+      <span class="acts"><button class="btn sm primary" onclick={() => id !== undefined && retryCloud(id)}>{t("viewer.cloudRetry")}</button></span>
     </div>
   {:else if showBanner && brief}
     <div class="banner ask" role="alert" transition:pop={{ base: "translateX(-50%)" }} onpointerdown={(e) => e.stopPropagation()} onpointerup={(e) => e.stopPropagation()}>
@@ -2109,6 +2154,13 @@
   .nomedia span {
     color: var(--fg);
     overflow-wrap: anywhere;
+  }
+  img.broken {
+    opacity: 0;
+  }
+  .banner .tabular {
+    flex-shrink: 0;
+    white-space: nowrap;
   }
   .banner {
     position: absolute;

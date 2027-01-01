@@ -19,7 +19,14 @@ unsafe extern "C" {
     fn vp_ios_photo_list(album: *const c_char) -> *mut c_char;
     fn vp_ios_photo_ids(album: *const c_char) -> *mut c_char;
     fn vp_ios_photo_version(id: *const c_char) -> c_longlong;
-    fn vp_ios_photo_file(id: *const c_char, copy: *const c_char) -> *mut c_char;
+    fn vp_ios_photo_duration(id: *const c_char) -> c_longlong;
+    fn vp_ios_photo_file(
+        id: *const c_char,
+        copy: *const c_char,
+        network: bool,
+        progress: extern "C" fn(*mut c_void, f64) -> bool,
+        ctx: *mut c_void,
+    ) -> *mut c_char;
     fn vp_ios_photo_preview(id: *const c_char, edge: c_int, quality: c_int, len: *mut usize, w: *mut c_int, h: *mut c_int) -> *mut c_void;
     fn vp_ios_scaled_image(
         path: *const c_char,
@@ -112,6 +119,8 @@ pub mod library {
     struct FileResult {
         path: Option<String>,
         error: Option<String>,
+        #[serde(default)]
+        away: bool,
     }
 
     /// "ask", "denied", "limited" (only the photos the user chose) or "granted".
@@ -149,15 +158,65 @@ pub mod library {
         c(id).map_or(0, |id| unsafe { vp_ios_photo_version(id.as_ptr()) })
     }
 
+    /// Length of a video (ms); `None` when the item is gone.
+    pub fn duration(id: &str) -> Option<i64> {
+        let id = c(id)?;
+        Some(unsafe { vp_ios_photo_duration(id.as_ptr()) }).filter(|d| *d >= 0)
+    }
+
+    pub enum FileError {
+        /// Only in iCloud, and downloading was not allowed.
+        Away,
+        Failed(String),
+    }
+
+    /// Hears how far a download is (0..1); returning true gives up, where that is possible.
+    pub type Progress<'a> = &'a (dyn Fn(f64) -> bool + Sync);
+
+    extern "C" fn on_progress(ctx: *mut c_void, done: f64) -> bool {
+        // SAFETY: `ctx` is the `Progress` `file` waits with; no call comes after its end.
+        unsafe { (*ctx.cast::<Progress>())(done) }
+    }
+
     /// Where the asset's file can be read; `copy` is written only if the library has no
-    /// readable file of its own for it.
-    pub fn file(id: &str, copy: &Path) -> Result<String, String> {
-        let (Some(id), Some(copy)) = (c(id), c_path(copy)) else { return Err("invalid path".into()) };
-        let r: Option<FileResult> = json(unsafe { vp_ios_photo_file(id.as_ptr(), copy.as_ptr()) });
+    /// readable file of its own for it. Downloads from iCloud only with `download`.
+    pub fn file(id: &str, copy: &Path, download: Option<Progress>) -> Result<String, FileError> {
+        let (Some(id), Some(copy)) = (c(id), c_path(copy)) else { return Err(FileError::Failed("invalid path".into())) };
+        #[cfg(target_abi = "sim")]
+        pretend(id.to_str().unwrap_or_default(), download)?;
+        let network = download.is_some();
+        let mut progress: Progress = download.unwrap_or(&|_| false);
+        let ctx = (&raw mut progress).cast::<c_void>();
+        let r: Option<FileResult> = json(unsafe { vp_ios_photo_file(id.as_ptr(), copy.as_ptr(), network, on_progress, ctx) });
         match r {
             Some(FileResult { path: Some(p), .. }) => Ok(p),
-            r => Err(r.and_then(|r| r.error).unwrap_or_else(|| "failed".into())),
+            Some(FileResult { away: true, .. }) => Err(FileError::Away),
+            r => Err(FileError::Failed(r.and_then(|r| r.error).unwrap_or_else(|| "failed".into()))),
         }
+    }
+
+    /// The simulator has no iCloud Photos. `VP_TEST_CLOUD=online` makes originals act as if
+    /// they were only there until downloaded, `offline` as if that failed.
+    #[cfg(target_abi = "sim")]
+    fn pretend(id: &str, download: Option<Progress>) -> Result<(), FileError> {
+        static HERE: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+        let Ok(mode) = std::env::var("VP_TEST_CLOUD") else { return Ok(()) };
+        if HERE.lock().unwrap().iter().any(|h| h == id) {
+            return Ok(());
+        }
+        let Some(progress) = download else { return Err(FileError::Away) };
+        for i in 0..50 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            if progress(i as f64 / 50.0) {
+                return Err(FileError::Failed("given up".into()));
+            }
+            if mode == "offline" && i == 10 {
+                return Err(FileError::Failed("offline".into()));
+            }
+        }
+        crate::applog::info("photos", format!("test download of {id}"));
+        HERE.lock().unwrap().push(id.into());
+        Ok(())
     }
 
     pub fn preview(id: &str, edge: u32, quality: u8) -> Option<ScaledImage> {

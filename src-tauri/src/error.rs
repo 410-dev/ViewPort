@@ -71,7 +71,8 @@ impl From<vp_query::QueryError> for CmdError {
 
 impl From<vp_driver::DriverError> for CmdError {
     fn from(e: vp_driver::DriverError) -> Self {
-        CmdError::new("driver", e)
+        let code = if matches!(e, vp_driver::DriverError::Away(_)) { "in_cloud" } else { "driver" };
+        CmdError::new(code, e)
     }
 }
 

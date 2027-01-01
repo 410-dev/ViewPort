@@ -273,31 +273,63 @@ long long vp_ios_photo_version(const char *identifier) {
     }
 }
 
+/// Length of a video (ms); -1 when the item is gone.
+long long vp_ios_photo_duration(const char *identifier) {
+    @autoreleasepool {
+        PHAsset *a = vp_asset(identifier);
+        return a ? (long long)(a.duration * 1000) : -1;
+    }
+}
+
+/// Called with 0...1 while an original is downloaded; returning true gives up (videos).
+typedef bool (*vp_progress)(void *ctx, double done);
+
+static NSDictionary *vp_failed(NSError *e, BOOL network) {
+    // Without the network this is how an original that is only in iCloud shows.
+    return @{@"error" : e.localizedDescription ?: @"failed", @"away" : @(!network)};
+}
+
 /// A readable path of an asset's file: where the library keeps it (videos), otherwise a copy
-/// written to `copy`. Downloads from iCloud when needed. {path} or {error}.
-char *vp_ios_photo_file(const char *identifier, const char *copy) {
+/// written to `copy`. Downloads from iCloud only if `network`. {path} or {error, away}.
+char *vp_ios_photo_file(const char *identifier, const char *copy, bool network, vp_progress progress, void *ctx) {
     @autoreleasepool {
         PHAsset *a = vp_asset(identifier);
         if (!a) return vp_json(@{@"error" : @"not in the photo library"});
         dispatch_semaphore_t done = dispatch_semaphore_create(0);
+        // `ctx` is the caller's: a report that comes late must not reach it.
+        NSObject *gate = [NSObject new];
+        __block BOOL over = NO;
+        BOOL (^report)(double) = ^BOOL(double p) {
+            @synchronized(gate) { return !over && progress(ctx, p); }
+        };
         if (a.mediaType == PHAssetMediaTypeVideo) {
             static NSCache<NSString *, AVURLAsset *> *videos; // the path is readable while the asset lives
             static dispatch_once_t once;
             dispatch_once(&once, ^{ videos = [NSCache new]; videos.countLimit = 64; });
             __block AVURLAsset *v = [videos objectForKey:a.localIdentifier];
+            __block NSError *err;
+            __block BOOL composed = NO;
             if (!v) {
                 PHVideoRequestOptions *o = [PHVideoRequestOptions new];
-                o.networkAccessAllowed = YES;
+                o.networkAccessAllowed = network;
                 o.deliveryMode = PHVideoRequestOptionsDeliveryModeHighQualityFormat;
+                if (network) o.progressHandler = ^(double p, NSError *e, BOOL *stop, NSDictionary *i) { if (report(p)) *stop = YES; };
                 [PHImageManager.defaultManager requestAVAssetForVideo:a options:o resultHandler:^(AVAsset *r, AVAudioMix *m, NSDictionary *i) {
                     if ([r isKindOfClass:AVURLAsset.class]) v = (AVURLAsset *)r;
+                    composed = r && !v;
+                    err = i[PHImageErrorKey];
                     dispatch_semaphore_signal(done);
                 }];
                 dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
             }
             if (v.URL.isFileURL && access(v.URL.fileSystemRepresentation, R_OK) == 0) {
+                @synchronized(gate) { over = YES; }
                 [videos setObject:v forKey:a.localIdentifier];
                 return vp_json(@{@"path" : v.URL.path});
+            }
+            if (!v && !composed) {
+                @synchronized(gate) { over = YES; }
+                return vp_json(vp_failed(err, network));
             }
             // Slow motion comes as a composition without a file: copied below.
         }
@@ -306,14 +338,16 @@ char *vp_ios_photo_file(const char *identifier, const char *copy) {
         PHAssetResource *r = vp_resource(a, &original, &edited);
         if (!r) return vp_json(@{@"error" : @"no file for this item"});
         PHAssetResourceRequestOptions *o = [PHAssetResourceRequestOptions new];
-        o.networkAccessAllowed = YES;
+        o.networkAccessAllowed = network;
+        if (network) o.progressHandler = ^(double p) { report(p); };
         __block NSError *err;
         [PHAssetResourceManager.defaultManager writeDataForAssetResource:r toFile:[NSURL fileURLWithPath:@(copy)] options:o completionHandler:^(NSError *e) {
             err = e;
             dispatch_semaphore_signal(done);
         }];
         dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
-        return vp_json(err ? @{@"error" : err.localizedDescription ?: @"failed"} : @{@"path" : @(copy)});
+        @synchronized(gate) { over = YES; }
+        return vp_json(err ? vp_failed(err, network) : @{@"path" : @(copy)});
     }
 }
 
@@ -334,14 +368,15 @@ static void *vp_encode(CGImageRef i, int quality, bool png, size_t *len) {
     return ok ? vp_bytes(d, len) : NULL;
 }
 
-/// A picture of an asset at most `edge` px long (JPEG), from what Photos already prepared.
+/// A picture of an asset at most `edge` px long (JPEG), from what Photos has on the phone
+/// (never downloaded).
 void *vp_ios_photo_preview(const char *identifier, int edge, int quality, size_t *len, int *w, int *h) {
     @autoreleasepool {
         PHAsset *a = vp_asset(identifier);
         if (!a) return NULL;
         PHImageRequestOptions *o = [PHImageRequestOptions new];
         o.synchronous = YES;
-        o.networkAccessAllowed = YES;
+        o.networkAccessAllowed = NO;
         o.deliveryMode = PHImageRequestOptionsDeliveryModeHighQualityFormat;
         o.resizeMode = PHImageRequestOptionsResizeModeExact;
         __block UIImage *img;
@@ -349,6 +384,12 @@ void *vp_ios_photo_preview(const char *identifier, int edge, int quality, size_t
         CGSize size = CGSizeMake(MAX(1, round(a.pixelWidth * k)), MAX(1, round(a.pixelHeight * k)));
         [PHImageManager.defaultManager requestImageForAsset:a targetSize:size contentMode:PHImageContentModeAspectFit options:o
                                               resultHandler:^(UIImage *r, NSDictionary *i) { img = r; }];
+        if (!img) { // only in iCloud: the smaller picture the phone keeps
+            o.deliveryMode = PHImageRequestOptionsDeliveryModeFastFormat;
+            o.resizeMode = PHImageRequestOptionsResizeModeFast;
+            [PHImageManager.defaultManager requestImageForAsset:a targetSize:size contentMode:PHImageContentModeAspectFit options:o
+                                                  resultHandler:^(UIImage *r, NSDictionary *i) { img = r; }];
+        }
         if (!img) return NULL;
         NSData *d = UIImageJPEGRepresentation(img, quality / 100.0);
         *w = (int)round(img.size.width * img.scale);

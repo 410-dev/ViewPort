@@ -9,6 +9,7 @@ use serde::Serialize;
 
 pub const DRIVER: &str = "photos";
 /// The Hidden album. iOS keeps it from apps while it is locked with Face ID (the default).
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 pub const HIDDEN: &str = "smart:205";
 
 #[derive(Serialize)]
@@ -96,22 +97,48 @@ pub use driver::{Factory, init};
 mod driver {
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
-    use std::sync::{Arc, Mutex, OnceLock};
-    use std::time::{Duration, SystemTime};
+    use std::sync::{Arc, Condvar, Mutex, OnceLock};
+    use std::time::{Duration, Instant, SystemTime};
 
     use vp_driver::{
         Capabilities, ConfigField, DriverError, DriverFactory, Entry, MediaDriver, MediaReader, Preview, Result, local::LocalDriver,
     };
 
     use super::{DRIVER, available, item_name, key_of_id, key_of_name};
-    use crate::ios::library::{self, Asset};
+    use crate::ios::library::{self, Asset, FileError};
 
     /// Copies of pictures read from the library (the OS may empty it).
     static COPIES: OnceLock<PathBuf> = OnceLock::new();
     /// Copies used this recently are never removed: something may be about to open them.
     const KEEP: Duration = Duration::from_secs(600);
-    /// One copy at a time per item.
-    static COPYING: [Mutex<()>; 16] = [const { Mutex::new(()) }; 16];
+    /// Items being read from the library now: one thread at a time each.
+    static BUSY: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    static FREED: Condvar = Condvar::new();
+
+    struct Turn(String);
+
+    impl Turn {
+        /// Waits for the item's turn, or (`wait` false) gives up if it is not free soon.
+        fn take(id: &str, wait: bool) -> Option<Turn> {
+            let since = Instant::now();
+            let mut busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
+            while busy.iter().any(|b| b == id) {
+                if !wait && since.elapsed() > Duration::from_secs(1) {
+                    return None;
+                }
+                busy = FREED.wait_timeout(busy, Duration::from_millis(200)).unwrap_or_else(|e| e.into_inner()).0;
+            }
+            busy.push(id.into());
+            Some(Turn(id.into()))
+        }
+    }
+
+    impl Drop for Turn {
+        fn drop(&mut self) {
+            BUSY.lock().unwrap_or_else(|e| e.into_inner()).retain(|b| *b != self.0);
+            FREED.notify_all();
+        }
+    }
 
     pub fn init(cache_dir: PathBuf) {
         let _ = COPIES.set(cache_dir.join("photos"));
@@ -163,8 +190,9 @@ mod driver {
             // be older than the edit.
             let version = library::version(&id);
             let copy = dir.join(format!("{version}-{path}"));
-            let slot = id.bytes().fold(0usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize)) % COPYING.len();
-            let _turn = COPYING[slot].lock().unwrap_or_else(|e| e.into_inner());
+            let download = crate::cloud::allowed();
+            // While one thread downloads it, others that may not wait for that go without.
+            let Some(_turn) = Turn::take(&id, download.is_some()) else { return Err(DriverError::Away(path.into())) };
             if let Ok(f) = std::fs::File::options().write(true).open(&copy) {
                 let _ = f.set_modified(SystemTime::now());
                 return Ok(copy);
@@ -172,7 +200,14 @@ mod driver {
             std::fs::create_dir_all(dir)?;
             let part = dir.join(format!("{version}-{path}.part"));
             let _ = std::fs::remove_file(&part);
-            let found = library::file(&id, &part).map_err(|e| DriverError::Io(std::io::Error::other(e)))?;
+            let found = match (library::file(&id, &part, None), download) {
+                (Err(FileError::Away), Some(media)) => fetch(&id, &part, path, media),
+                (r, _) => r,
+            };
+            let found = found.map_err(|e| match e {
+                FileError::Away => DriverError::Away(path.into()),
+                FileError::Failed(e) => DriverError::Io(std::io::Error::other(e)),
+            })?;
             if Path::new(&found) != part {
                 return Ok(found.into());
             }
@@ -180,6 +215,32 @@ mod driver {
             trim(dir);
             Ok(copy)
         }
+    }
+
+    /// Downloads an original from iCloud, shown as task `icloud`. One the viewer no longer
+    /// shows is given up.
+    fn fetch(id: &str, part: &Path, path: &str, media: Option<i64>) -> std::result::Result<String, FileError> {
+        let task = crate::tasks::begin("icloud", path, crate::tasks::Unit::Permille, Some(1000));
+        let task = match media {
+            Some(m) => task.media(m),
+            None => task,
+        };
+        let given_up = || media.is_some_and(|m| !crate::sched::is_shown(m));
+        let r = library::file(
+            id,
+            part,
+            Some(&|done| {
+                task.set((done.clamp(0.0, 1.0) * 1000.0) as u64, None);
+                given_up()
+            }),
+        );
+        match &r {
+            Ok(_) => task.finish(),
+            Err(_) if given_up() => task.cancelled(),
+            Err(FileError::Failed(e)) => task.fail(e.clone()),
+            Err(FileError::Away) => task.fail("in iCloud"),
+        }
+        r
     }
 
     /// Removes the copies unused the longest beyond `hardware.photo_copies_bytes`.
@@ -258,10 +319,14 @@ mod driver {
             self.known.lock().unwrap().get(path).filter(|a| a.width > 0 && a.height > 0).map(|a| (a.width, a.height))
         }
 
+        fn duration_ms(&self, path: &str) -> Option<i64> {
+            library::duration(&self.id(path).ok()?)
+        }
+
         fn preview(&self, path: &str, edge: u32, quality: u8) -> Option<Preview> {
             // These can be transparent, which a JPEG preview would lose.
             let ext = path.rsplit_once('.')?.1.to_ascii_lowercase();
-            if matches!(ext.as_str(), "png" | "gif" | "webp") {
+            if matches!(ext.as_str(), "png" | "gif" | "webp") && self.file(path).is_ok() {
                 return None;
             }
             let p = library::preview(&self.id(path).ok()?, edge, quality)?;

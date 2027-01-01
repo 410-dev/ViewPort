@@ -1652,6 +1652,15 @@ impl Db {
         Ok(())
     }
 
+    /// Forgets failed analyses of the videos in sources of `driver`, so they are tried again.
+    pub fn reset_failed_probes(&self, driver: &str) -> Result<usize> {
+        Ok(self.conn.execute(
+            "DELETE FROM media_probe WHERE ok = 0 AND media_id IN
+             (SELECT m.id FROM media m JOIN source s ON s.id = m.source_id WHERE s.driver = ?1)",
+            [driver],
+        )?)
+    }
+
     /// Forgets failed or unsupported video thumbnails so they are retried (e.g. once FFmpeg is found).
     pub fn reset_video_thumbnails(&self) -> Result<usize> {
         Ok(self.conn.execute(

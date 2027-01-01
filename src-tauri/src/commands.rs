@@ -2002,6 +2002,7 @@ fn set_dates(path: &Path, modified_ms: Option<i64>, created_ms: Option<i64>) -> 
 /// taken gets a number. With `export.keep_dates` the copies, and then the folders in
 /// `dirs`, take the originals' dates.
 fn export_to(registry: &vp_driver::DriverRegistry, ws: &Workspace, label: &str, jobs: ExportJobs, dirs: ExportDirs) {
+    let _download = crate::cloud::allow(None);
     let keep_dates = crate::recent::cached_app_settings().export.keep_dates;
     {
         let cancel = Arc::new(AtomicBool::new(false));

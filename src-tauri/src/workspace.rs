@@ -193,6 +193,7 @@ impl Workspace {
         if (ffmpeg.is_some() || crate::platform::media_available() || crate::heif::available()) && !manual {
             // Retry thumbnails that failed while no video (or HEIF) decoder was available.
             write_db.lock().unwrap().reset_video_thumbnails()?;
+            write_db.lock().unwrap().reset_failed_probes(crate::photos::DRIVER)?;
             write_db.lock().unwrap().reset_unsupported_image_thumbnails()?;
         }
         let view_sorts = RwLock::new(Self::read_view_sorts(&write_db.lock().unwrap()));
@@ -751,12 +752,18 @@ impl Workspace {
         let source = self.read_db.lock().unwrap().source(loc.source_id)?;
         if let Some(source) = source.filter(|s| s.driver == crate::photos::DRIVER) {
             let _generating = GENERATING.guard();
-            if let Some(p) = self.driver(registry, &source)?.preview(&loc.rel_path, settings.max_edge_px, settings.quality) {
+            let driver = self.driver(registry, &source)?;
+            if let Some(p) = driver.preview(&loc.rel_path, settings.max_edge_px, settings.quality) {
                 let t = vp_thumb::Thumb { data: p.jpeg, width: p.width, height: p.height, mime: "image/jpeg" };
                 if let Some(row) = self.keep_thumb(None, &loc.rel_path, &t)? {
                     record(row)?;
                 }
                 return Ok(Some((t.data, t.mime.into())));
+            }
+            // Nothing of it is on the phone; tried again when the bundle is opened next.
+            if let Err(vp_driver::DriverError::Away(_)) = driver.open(&loc.rel_path) {
+                record(ThumbRow::without_data(ThumbStatus::Unsupported))?;
+                return Ok(None);
             }
         }
         if loc.kind == MediaKind::Video {

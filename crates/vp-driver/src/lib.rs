@@ -33,6 +33,9 @@ pub enum DriverError {
     InvalidConfig(String),
     #[error("authentication failed")]
     Auth,
+    /// The file is in the cloud and would have to be downloaded, which was not allowed.
+    #[error("only in the cloud: {0}")]
+    Away(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -117,6 +120,11 @@ pub trait MediaDriver: Send + Sync {
 
     /// Pixel size of an image, if known without reading the file.
     fn image_size(&self, _path: &str) -> Option<(u32, u32)> {
+        None
+    }
+
+    /// Length of a video, if known without reading the file.
+    fn duration_ms(&self, _path: &str) -> Option<i64> {
         None
     }
 

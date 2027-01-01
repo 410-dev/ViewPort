@@ -459,6 +459,9 @@ impl MediaDriver for Paced {
     fn image_size(&self, path: &str) -> Option<(u32, u32)> {
         self.0.image_size(path)
     }
+    fn duration_ms(&self, path: &str) -> Option<i64> {
+        self.0.duration_ms(path)
+    }
     fn preview(&self, path: &str, edge: u32, quality: u8) -> Option<vp_driver::Preview> {
         self.0.preview(path, edge, quality)
     }

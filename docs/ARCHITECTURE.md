@@ -703,6 +703,9 @@ UI에 전달되며 작업별로 `progress.emit_interval_ms` 간격으로 제한�
     `MediaDriver::preview`로 받아 원본을 읽지 않는다. 원본은 영상이면 보관함 파일을 직접, 사진이면 캐시 폴더의 사본
     (`hardware.photo_copies_bytes`까지)으로 연다. 접근이 거부되거나 숨김 앨범이 잠기면 빈 목록이 아니라 오프라인으로 다룬다
     (빈 목록이면 모든 항목이 사라진 것으로 기록된다).
+  - **iCloud에만 있는 원본**: 읽으면 전체를 내려받으므로 기본은 금지다(`cloud.rs`). 뷰어에 지금 보이는 항목(`media::answer`)과 사용자가 시킨
+    복사·내보내기·미러만 `cloud::allow` 범위 안에서 내려받고, 그 밖(썸네일, 영상 분석, 미리 읽기, 중복 검사)은 `DriverError::Away`를 받아 원본 없이
+    처리한다(썸네일은 기기에 있는 작은 이미지, 길이는 보관함 정보). 진행률은 작업 `icloud`. 시뮬레이터에서는 `VP_TEST_CLOUD=online|offline`으로 흉내 낸다.
   - 이미지 축소·영상 분석·프레임은 ImageIO와 AVFoundation. 영상 편집과 렌더링은 없다(`platform::editing_available`).
 - 뷰어 전체 화면은 모바일에서 시스템 바 숨김이고, 데스크톱 전용 설정(`schema.ts`의 `DESKTOP_ONLY`)은 설정 패널에서 숨긴다.
 

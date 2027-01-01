@@ -448,6 +448,7 @@ fn export(ws: &Workspace, drivers: &DriverRegistry, uid: &str, dest: &Path) -> C
     let cancel = Arc::new(AtomicBool::new(false));
     let total = found.values().map(|(_, l)| l.size).sum();
     let task = tasks::begin_with_cancel("project_export", &p.name, Unit::Bytes, Some(total), Some(cancel.clone()));
+    let _download = crate::cloud::allow(None);
     let result = (|| {
         // The same item used as two assets is copied once.
         let mut copied: HashMap<i64, (String, String)> = HashMap::new();

@@ -1510,6 +1510,11 @@ const en: Record<Key, string> = {
   "set.photoCopies": "Photo album copies",
   "set.photoCopies.help": "Temporary copies made when opening originals from photo albums are kept up to this size.",
   "edit.noVideoIos": "Editing videos is not supported on iPhone and iPad yet",
+  "task.icloud": "Downloading from iCloud",
+  "viewer.cloudLoading": "Downloading the original from iCloud",
+  "viewer.cloudFailed": "The original is in iCloud and cannot be opened now. Check the internet connection.",
+  "viewer.cloudRetry": "Try again",
+  "panel.cannotPreviewIos": "No preview. An original in iCloud is downloaded when you open it in the viewer.",
 };
 
 export default en;

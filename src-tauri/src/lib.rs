@@ -2,6 +2,7 @@ mod applog;
 mod archive;
 mod audio;
 mod biometric;
+mod cloud;
 mod commands;
 mod dblock;
 mod dedup;

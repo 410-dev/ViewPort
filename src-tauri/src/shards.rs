@@ -811,6 +811,7 @@ fn source_to_shard(
         }
         i += 1;
     }
+    let _download = crate::cloud::allow(None);
     let known = ws.read_db.lock().unwrap().known_files(from.id)?;
     task.set(0, Some(files.iter().map(|f| f.size).sum()));
     let verify = ws.settings.read().unwrap().shard.verify_moves;
@@ -1263,6 +1264,7 @@ pub(crate) fn copy_files(
     cancel: &AtomicBool,
     rescan: impl FnOnce(),
 ) -> CmdResult<CopyReport> {
+    let _download = crate::cloud::allow(None);
     let shard = if to.driver == DRIVER { Some(writable(ws, to)?) } else { None };
     let out = ws.driver(registry, to)?;
     let max_whole = ws.settings.read().unwrap().cache.max_item_bytes;

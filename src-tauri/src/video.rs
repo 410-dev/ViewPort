@@ -85,6 +85,20 @@ impl Workspace {
         }
         let Some(loc) = self.read_db.lock().unwrap().media_location(id)? else { return Ok(None) };
         let ext = loc.rel_path.rsplit_once('.').map(|(_, e)| e.to_string()).unwrap_or_default();
+        // A video of the photo library that is only in iCloud: its length is known, and the
+        // system plays what its own library holds.
+        let source = self.read_db.lock().unwrap().source(loc.source_id)?;
+        if let Some(source) = source.filter(|s| s.driver == crate::photos::DRIVER) {
+            let driver = self.driver(drivers, &source)?;
+            if let Err(vp_driver::DriverError::Away(_)) = driver.open(&loc.rel_path)
+                && let Some(ms) = driver.duration_ms(&loc.rel_path)
+            {
+                let container = ext.to_ascii_lowercase();
+                let db = self.write_db.lock().unwrap();
+                db.set_probe(id, true, Some(&container), None, None, true, Some((Some(ms), None, None)), now_ms())?;
+                return Ok(None);
+            }
+        }
         // FFmpeg judges compatibility by codec; the OS asks its own decoders. Without
         // FFmpeg, files the OS cannot open by path (network shares) count as failed.
         let result = match self.ffmpeg() {

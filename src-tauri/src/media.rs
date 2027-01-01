@@ -504,6 +504,27 @@ fn serve(
     Ok(Some(Body { data, start, total, partial, mime }))
 }
 
+/// Whether the viewer shows item `id`, or does shortly: the request for a picture can come
+/// before the notice that it is the current one. Neighbours are only preloads.
+fn shown_soon(id: i64) -> bool {
+    for _ in 0..40 {
+        if crate::sched::is_shown(id) {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    false
+}
+
+/// Gets the original of an item kept in the cloud, for the viewer that shows it.
+fn download(ws: &Workspace, drivers: &vp_driver::DriverRegistry, id: i64) -> CmdResult<()> {
+    let Some(ViewLoc { loc, .. }) = locate(ws, id)? else { return Ok(()) };
+    let driver = source_driver(ws, drivers, loc.source_id)?;
+    let _allowed = crate::cloud::allow(Some(id));
+    driver.open(&loc.rel_path)?;
+    Ok(())
+}
+
 pub fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
     let app = ctx.app_handle().clone();
     let id = request.uri().path().trim_start_matches('/').parse::<i64>().ok();
@@ -527,9 +548,22 @@ pub fn answer<R: Runtime>(app: &AppHandle<R>, id: Option<i64>, range: Option<Str
     let was_cached = ws.cache.contains(id);
     STAGES.with(|s| s.borrow_mut().clear());
     let served = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        crate::sched::urgent(|| {
-            crate::sched::request(id, || crate::sched::run(crate::sched::Class::Viewer, || serve(&ws, &state.drivers, id, range.clone(), fit)))
-        })
+        let once = || {
+            crate::sched::urgent(|| {
+                crate::sched::request(id, || crate::sched::run(crate::sched::Class::Viewer, || serve(&ws, &state.drivers, id, range.clone(), fit)))
+            })
+        };
+        match once() {
+            // Downloaded outside the scheduler: other pictures need not wait for it.
+            Err(e) if e.code == "in_cloud" => {
+                if !shown_soon(id) {
+                    return Err(e);
+                }
+                download(&ws, &state.drivers, id)?;
+                once()
+            }
+            r => r,
+        }
     }))
     .unwrap_or_else(|_| Err(CmdError::new("panic", "media handler panicked")));
     let slow_ms = crate::recent::cached_app_settings().log.slow_view_ms as u128;
@@ -566,7 +600,7 @@ pub fn answer<R: Runtime>(app: &AppHandle<R>, id: Option<i64>, range: Option<Str
             r.body(b.data).unwrap()
         }
         Ok(None) => status(StatusCode::NOT_FOUND),
-        Err(CmdError { code: "driver", .. }) => status(StatusCode::BAD_GATEWAY),
+        Err(CmdError { code: "driver" | "in_cloud", .. }) => status(StatusCode::BAD_GATEWAY),
         Err(CmdError { code: "range", .. }) => status(StatusCode::RANGE_NOT_SATISFIABLE),
         Err(_) => status(StatusCode::INTERNAL_SERVER_ERROR),
     };
