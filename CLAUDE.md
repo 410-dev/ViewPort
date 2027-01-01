@@ -281,7 +281,7 @@ Windows가 아닌 환경(원격 Linux 세션 등)에서 작업할 때는 **APK �
   Apple 배포 인증서가 없어 임시(ad-hoc) 서명이고 공증도 없다 → 내려받은 앱은 처음 열 때 시스템 설정에서 허용해야 한다.
   결과: `target/universal-apple-darwin/release/bundle/dmg/`. APK 빌드와 같은 클론을 쓰므로 동시에 돌리지 않는다.
 - **iOS·iPadOS**: `scripts/adhoc.sh` → `dist/ViewPort-adhoc.ipa`(등록한 기기에만 설치). 기기 등록·설치·제약은 `docs/ios-install.md`.
-  TestFlight 는 `scripts/testflight.sh`(새 버전)와 `testflight-refresh.sh`(launchd, 60일마다 마지막 업로드의 보관본을 빌드 번호만 바꿔 다시 올림).
+  TestFlight 는 `scripts/testflight.sh`(새 버전)와 ShipYard 앱(`shipyard status viewport`, 60일마다 마지막 업로드의 보관본을 빌드 번호만 바꿔 다시 올림. 따로 예약하지 않는다).
   iPadOS WebView의 UA는 Mac이므로 기기 판별은 `platform.ts`의 `isMobile`만 쓴다. iOS 저장소는 앱의 Documents 하나다.
   앱을 업데이트하면 앱 폴더의 절대 경로가 바뀌므로 저장해 둔 경로는 `vp_core::container::current`를 거쳐 읽는다.
   번들 ID는 iOS만 `dev.hysong.viewport`다(`src-tauri/tauri.ios.conf.json`). `com.viewport.app`은 다른 개발자가 Apple에 이미 등록했다.

@@ -1,12 +1,11 @@
 #!/bin/bash
 # TestFlight 빌드는 90일 뒤 만료된다. 최근 업로드가 60일을 넘으면 마지막으로 올린 빌드를 빌드 번호만 바꿔
 # 다시 올린다 (다시 컴파일하지 않으므로 앱 내용은 같다). 새 버전을 올리면 그때부터 60일을 다시 센다.
-# launchd 가 매일 실행한다. Mac 이 꺼져 있던 날은 건너뛰고 다음에 따라잡는다.
+# 예약 실행은 ShipYard 앱이 맡는다 (shipyard status viewport). 이 스크립트는 손으로 올릴 때만 쓴다.
 #
 # 사용법: scripts/testflight-refresh.sh              필요할 때만 올림
 #         scripts/testflight-refresh.sh --force      바로 올림
 #         scripts/testflight-refresh.sh --dry-run [xcarchive]  올리지 않고 IPA 만 만들어 본다
-#         scripts/testflight-refresh.sh --install    예약 등록
 #         scripts/testflight-refresh.sh --uninstall  예약 해제
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -18,26 +17,12 @@ MODE=${1:-}
 
 case "$MODE" in
 --install)
-  mkdir -p "$(dirname "$AGENT")"
-  cat >"$AGENT" <<P
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>Label</key><string>$LABEL</string>
-  <key>ProgramArguments</key><array><string>/bin/bash</string><string>$REPO/scripts/testflight-refresh.sh</string></array>
-  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>15</integer><key>Minute</key><integer>23</integer></dict>
-  <key>StandardOutPath</key><string>$LOG</string>
-  <key>StandardErrorPath</key><string>$LOG</string>
-</dict></plist>
-P
-  launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-  launchctl bootstrap "gui/$(id -u)" "$AGENT"
-  echo "매일 15:23 에 확인합니다. 기록: $LOG"; exit ;;
+  echo "예약은 ShipYard 앱이 맡습니다. 따로 등록하면 중복으로 올라갑니다: shipyard status viewport"; exit 1 ;;
 --uninstall)
   launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
   rm -f "$AGENT"; echo "예약을 해제했습니다."; exit ;;
 "" | --force | --dry-run) ;;
-*) sed -n '6,11p' "$0"; exit 1 ;;
+*) sed -n '6,10p' "$0"; exit 1 ;;
 esac
 
 notify() { osascript -e 'on run a' -e 'display notification (item 2 of a) with title (item 1 of a) sound name "Basso"' -e 'end run' "$1" "$2" >/dev/null 2>&1 || true; }

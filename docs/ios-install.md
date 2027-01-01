@@ -77,17 +77,15 @@ scripts/testflight.sh                  # 지금 코드로 빌드해 업로드 (-
 
 ## 3. 60일마다 자동 갱신
 
-```bash
-scripts/testflight-refresh.sh --install      # 예약 등록 (--uninstall 로 해제)
-scripts/testflight-refresh.sh --force        # 지금 바로 다시 올리기
+Mac 의 **ShipYard** 앱이 맡는다. 마지막 업로드가 60일을 넘으면 마지막으로 올린 빌드를 빌드 번호만 바꿔 다시 올린다. 다시 컴파일하지 않으므로 개발 중인 코드는 섞이지 않는다. 그사이 `scripts/testflight.sh` 로 새 버전을 올리면 그 빌드가 기준이 되고 60일을 다시 센다.
+
+```sh
+shipyard status viewport       # 상태와 다음 갱신
+shipyard refresh viewport      # 지금 바로 다시 올리기 (--dry-run: 검증까지만)
 ```
 
-매일 15:23 에 확인해, 마지막 업로드가 60일을 넘었으면 **마지막으로 올린 빌드를 빌드 번호만 바꿔** 다시 올린다. 다시 컴파일하지
-않으므로 개발 중인 코드는 섞이지 않는다. 그 사이 `scripts/testflight.sh` 로 새 버전을 올리면 그 빌드가 기준이 되고 60일을 다시 센다.
-
-- 보관본: `~/Library/Application Support/ViewPort-release/`. 지우면 새 버전을 올릴 때까지 갱신할 수 없다.
-- 기록: `~/Library/Logs/ViewPort-testflight.log`. 실패하면 macOS 알림이 뜨고 다음 날 다시 시도한다(만료까지 30일 여유).
-- 이 Mac 이 켜져 있고 로그인돼 있어야 한다. 꺼져 있던 날은 건너뛴다.
+- `scripts/testflight.sh` 가 남기는 보관본(`~/Library/Application Support/ViewPort-release/`)을 ShipYard 가 찾아 따로 보관한다.
+- 이 Mac 이 켜져 있고 로그인돼 있어야 한다. 꺼져 있거나 잠들어 놓친 예약은 켜지면 바로 실행한다. 실패하면 알리고 다시 시도한다.
 - Apple 이 요구하는 최소 SDK 가 올라가면 옛 빌드는 거절된다. 그때는 Xcode 를 업데이트하고 `scripts/testflight.sh` 로 새로 올린다.
 
 # 앱 사용
