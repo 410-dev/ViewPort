@@ -13,6 +13,7 @@ unsafe extern "C" {
     fn free(p: *mut c_void);
     fn vp_ios_pick(folder: bool) -> *mut c_char;
     fn vp_ios_reopen(bookmark: *const c_char) -> *mut c_char;
+    fn vp_ios_start_color(webview: *mut c_void, dark: u32, light: u32);
     fn vp_ios_photos_access(ask: bool) -> c_int;
     fn vp_ios_photo_count(album: *const c_char) -> c_long;
     fn vp_ios_photo_albums() -> *mut c_char;
@@ -91,6 +92,20 @@ pub fn frame(path: &Path, at_ms: i64, edge: u32, quality: u8, exact: bool) -> Op
     let (path, mut len) = (c_path(path)?, 0);
     let p = unsafe { vp_ios_frame(path.as_ptr(), at_ms, edge as c_int, quality.into(), exact, &mut len) };
     bytes(p, len)
+}
+
+/// Background of the dark and the light theme (`--bg` in `app.css`).
+const BG: (u32, u32) = (0x12141a, 0xf7f8fa);
+
+/// Shows the theme's background instead of white while the page loads.
+pub fn start_color(window: &tauri::WebviewWindow, theme: &str) {
+    let (dark, light) = match theme {
+        "light" => (BG.1, BG.1),
+        "system" => BG,
+        _ => (BG.0, BG.0),
+    };
+    // SAFETY: runs on the main thread with the live WKWebView, a UIView.
+    let _ = window.with_webview(move |w| unsafe { vp_ios_start_color(w.inner().cast(), dark, light) });
 }
 
 pub mod library {

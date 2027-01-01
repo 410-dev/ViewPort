@@ -1,7 +1,7 @@
 // iOS services for the Rust side (`src/ios.rs`): the folder picker with bookmarks, the photo
 // library, and decoding through ImageIO and AVFoundation. Plain C functions; strings are
 // UTF-8 JSON and, like byte buffers, are malloc'd for the caller to free.
-// Everything here blocks: never call it from the main thread.
+// Everything here blocks, so never call it from the main thread, except where it says so.
 
 @import AVFoundation;
 @import Foundation;
@@ -474,4 +474,21 @@ void *vp_ios_frame(const char *path, long long at_ms, int edge, int quality, boo
         CGImageRelease(i);
         return out;
     }
+}
+
+// ---------------------------------------------------------------- start
+
+/// Until the page draws, the WebView is white: gives it and what is around it the theme's
+/// background (0xRRGGBB, for dark and light system appearance). Main thread.
+void vp_ios_start_color(void *webview, unsigned dark, unsigned light) {
+    UIColor *(^rgb)(unsigned) = ^(unsigned c) {
+        return [UIColor colorWithRed:((c >> 16) & 255) / 255.0 green:((c >> 8) & 255) / 255.0 blue:(c & 255) / 255.0 alpha:1];
+    };
+    UIColor *color = [UIColor colorWithDynamicProvider:^(UITraitCollection *t) {
+        return rgb(t.userInterfaceStyle == UIUserInterfaceStyleLight ? light : dark);
+    }];
+    UIView *view = (__bridge UIView *)webview;
+    view.opaque = NO;
+    for (UIView *v = view; v; v = v.superview) v.backgroundColor = color;
+    view.window.rootViewController.view.backgroundColor = color;
 }

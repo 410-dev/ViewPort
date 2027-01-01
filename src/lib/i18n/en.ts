@@ -1515,6 +1515,8 @@ const en: Record<Key, string> = {
   "viewer.cloudFailed": "The original is in iCloud and cannot be opened now. Check the internet connection.",
   "viewer.cloudRetry": "Try again",
   "panel.cannotPreviewIos": "No preview. An original in iCloud is downloaded when you open it in the viewer.",
+  "set.longPress": "Long press",
+  "set.longPress.help": "Holding an item this long selects it or opens its menu.",
 };
 
 export default en;

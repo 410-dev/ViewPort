@@ -706,6 +706,9 @@ UI에 전달되며 작업별로 `progress.emit_interval_ms` 간격으로 제한�
   - **iCloud에만 있는 원본**: 읽으면 전체를 내려받으므로 기본은 금지다(`cloud.rs`). 뷰어에 지금 보이는 항목(`media::answer`)과 사용자가 시킨
     복사·내보내기·미러만 `cloud::allow` 범위 안에서 내려받고, 그 밖(썸네일, 영상 분석, 미리 읽기, 중복 검사)은 `DriverError::Away`를 받아 원본 없이
     처리한다(썸네일은 기기에 있는 작은 이미지, 길이는 보관함 정보). 진행률은 작업 `icloud`. 시뮬레이터에서는 `VP_TEST_CLOUD=online|offline`으로 흉내 낸다.
+  - **길게 누르기**: iOS WebView는 `contextmenu`를 보내지 않으므로 `longpress.ts`가 `ui.long_press_ms` 뒤에 만들어 보낸다. 화면은 플랫폼을
+    구분하지 않고 `oncontextmenu`만 쓰면 된다.
+  - 시작 색: 시작 화면(storyboard)은 어두운 테마의 `--bg`, WebView는 페이지가 그려질 때까지 설정된 테마의 배경(`ios::start_color`).
   - 이미지 축소·영상 분석·프레임은 ImageIO와 AVFoundation. 영상 편집과 렌더링은 없다(`platform::editing_available`).
 - 뷰어 전체 화면은 모바일에서 시스템 바 숨김이고, 데스크톱 전용 설정(`schema.ts`의 `DESKTOP_ONLY`)은 설정 패널에서 숨긴다.
 

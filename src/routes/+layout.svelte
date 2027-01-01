@@ -5,7 +5,8 @@
   import { matches } from "$lib/keys";
   import { applyPrefs, pageZoom, prefs, savePrefs } from "$lib/prefs.svelte";
   import { broadcast, onSync } from "$lib/sync";
-  import { isMobile } from "$lib/platform";
+  import { startLongPress } from "$lib/longpress";
+  import { isIOS, isMobile } from "$lib/platform";
   import { exitImmersive } from "$lib/immersive.svelte";
   import { startBackButton } from "$lib/back.svelte";
   import { picker } from "$lib/pick.svelte";
@@ -41,6 +42,8 @@
     window.addEventListener("keydown", onKey, { capture: true });
     return () => window.removeEventListener("keydown", onKey, { capture: true });
   });
+
+  onMount(() => (isIOS ? startLongPress() : undefined));
 
   // The page itself never zooms by pinching or Ctrl+wheel (the viewer zooms its picture on
   // its own). On desktop the zoom keys scale the window instead, in every window.

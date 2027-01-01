@@ -67,7 +67,7 @@ export const TUNES: Record<string, string> = {
 export const MOBILE_ONLY = new Set(["experimental.swipe_hold_rating", "experimental.hold_tags"]);
 
 /** Settings that only matter on iPhone and iPad. */
-export const IOS_ONLY = new Set(["hardware.photo_copies_bytes"]);
+export const IOS_ONLY = new Set(["hardware.photo_copies_bytes", "ui.long_press_ms"]);
 
 /** Settings with no effect on phones and tablets (WebView switches, windows, tray, FFmpeg). */
 export const DESKTOP_ONLY = new Set([
@@ -219,6 +219,13 @@ export const SECTIONS: Section[] = [
           { kind: "number", ...app({ path: "ui.scan_refresh_cost_factor", label: "set.scanRefreshFactor", help: "set.scanRefreshFactor.help" }), min: 1, max: 50, step: 1, unit: "×" },
           { kind: "number", ...app({ path: "ui.suggest_limit", label: "set.suggestLimit" }), min: 1, max: 200, step: 1 },
           { kind: "number", ...app({ path: "ui.value_list_limit", label: "set.valueListLimit", help: "set.valueListLimit.help" }), min: 10, max: 5000, step: 10 },
+          {
+            kind: "number",
+            ...app({ path: "ui.long_press_ms", label: "set.longPress", help: "set.longPress.help" }),
+            min: 200,
+            step: 50,
+            unit: "ms",
+          },
           {
             kind: "number",
             ...app({ path: "ui.source_check_secs", label: "set.sourceCheck", help: "set.sourceCheck.help" }),

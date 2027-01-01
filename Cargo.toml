@@ -31,7 +31,9 @@ rusqlite = { version = "0.40", features = ["bundled", "collation", "serialize"] 
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
+# Not "abort": WebKit throws when a request is answered just as it cancels it (fast scrolling).
+# wry catches that, which needs unwinding; with "abort" the app dies (iOS and macOS).
+panic = "unwind"
 strip = true
 
 # Image decoding and SQLite are far too slow unoptimized; optimize dependencies in dev builds.

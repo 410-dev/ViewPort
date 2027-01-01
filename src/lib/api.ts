@@ -391,6 +391,8 @@ export interface UiSettings {
   suggest_limit: number;
   value_list_limit: number;
   source_check_secs: number;
+  /** iOS: how long a finger rests on an item to select it or open its menu. */
+  long_press_ms: number;
   toast_ms: number;
   toast_max: number;
 }

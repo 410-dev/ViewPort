@@ -1514,6 +1514,8 @@ const ko = {
   "viewer.cloudFailed": "원본이 iCloud에 있어 지금 열 수 없습니다. 인터넷 연결을 확인해 주세요.",
   "viewer.cloudRetry": "다시 시도",
   "panel.cannotPreviewIos": "미리 볼 수 없습니다. iCloud에 있는 원본은 뷰어에서 열면 받습니다.",
+  "set.longPress": "길게 누르는 시간",
+  "set.longPress.help": "항목을 이만큼 누르고 있으면 선택하거나 메뉴를 엽니다.",
 } as const;
 
 export type Key = keyof typeof ko;

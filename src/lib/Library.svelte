@@ -1092,7 +1092,7 @@
     if (drawer) return onBack(() => (drawer = false));
   });
   $effect(() => {
-    if (compact && panelVisible) return onBack(() => setPanel(false));
+    if (compact && panelVisible && !viewing) return onBack(() => setPanel(false));
   });
   // Only when selection mode starts or ends: registering again on every toggle would put
   // it above the info sheet opened meanwhile, and Back would clear instead of closing that.
@@ -1265,7 +1265,8 @@
       </div>
     </main>
 
-    {#if panelVisible}
+    <!-- Narrow screens: the panel is a sheet over everything, so it makes way for the viewer. -->
+    {#if panelVisible && !(compact && viewing)}
       <div class="panel" out:slide={{ y: compact ? 80 : 0, duration: compact ? undefined : 0 }}>
         <div class="resizer left" role="separator" aria-orientation="vertical" onpointerdown={(e) => drag(e, "panel")}></div>
         <RightPanel

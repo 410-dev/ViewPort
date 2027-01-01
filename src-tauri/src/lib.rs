@@ -334,6 +334,8 @@ pub(crate) fn browser_args(hw: &vp_core::settings::HardwareSettings) -> String {
 /// The main window is created here rather than in `tauri.conf.json` so that hardware
 /// settings can be applied to the WebView before it starts.
 fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<()> {
-    windows::build(app, windows::MAIN, "ViewPort", 1280.0, 800.0)?;
+    let _window = windows::build(app, windows::MAIN, "ViewPort", 1280.0, 800.0)?;
+    #[cfg(target_os = "ios")]
+    ios::start_color(&_window, &recent::app_settings(app).ui.theme);
     Ok(())
 }
