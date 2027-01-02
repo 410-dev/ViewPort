@@ -286,7 +286,8 @@ typedef bool (*vp_progress)(void *ctx, double done);
 
 static NSDictionary *vp_failed(NSError *e, BOOL network) {
     // Without the network this is how an original that is only in iCloud shows.
-    return @{@"error" : e.localizedDescription ?: @"failed", @"away" : @(!network)};
+    // Not `@(!network)`: `!` gives an int in C, which JSON writes as 1 and Rust refuses as a bool.
+    return @{@"error" : e.localizedDescription ?: @"failed", @"away" : network ? @NO : @YES};
 }
 
 /// A readable path of an asset's file: where the library keeps it (videos), otherwise a copy

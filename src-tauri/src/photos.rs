@@ -201,7 +201,11 @@ mod driver {
             let part = dir.join(format!("{version}-{path}.part"));
             let _ = std::fs::remove_file(&part);
             let found = match (library::file(&id, &part, None), download) {
-                (Err(FileError::Away), Some(media)) => fetch(&id, &part, path, media),
+                (Err(FileError::Away), Some(media)) => {
+                    // The attempt without the network may have left an empty file here.
+                    let _ = std::fs::remove_file(&part);
+                    fetch(&id, &part, path, media)
+                }
                 (r, _) => r,
             };
             let found = found.map_err(|e| match e {
