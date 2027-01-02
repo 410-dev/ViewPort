@@ -738,6 +738,18 @@
     if (confirmDelete) return onBack(() => (confirmDelete = null));
   });
 
+  /** Albums of the photo library: their items can be copied, not renamed, moved or deleted. */
+  const readOnlySources = $derived(new Set(sources.filter((s) => s.driver === "photos").map((s) => s.id)));
+  const readOnlySelection = $derived(
+    readOnlySources.size > 0 &&
+      selection.set.size > 0 &&
+      ((selected !== null && readOnlySources.has(selected)) ||
+        [...selection.set].every((id) => {
+          const b = briefs.get(id);
+          return !!b && readOnlySources.has(b.source_id);
+        })),
+  );
+
   const menuItems = $derived<MenuItem[]>([
     { label: t("sel.info"), icon: "info", action: () => setPanel(true) },
     {
@@ -748,15 +760,15 @@
         if (id != null) revealInLibrary(id);
       },
     },
-    ...(selection.set.size === 1 ? [{ label: t("sel.rename"), icon: "pencil" as const, action: () => startRename([...selection.set][0]) }] : []),
-    { label: t("sel.move"), icon: "folder", action: () => startMove([...selection.set]) },
+    ...(selection.set.size === 1 && !readOnlySelection ? [{ label: t("sel.rename"), icon: "pencil" as const, action: () => startRename([...selection.set][0]) }] : []),
+    ...(readOnlySelection ? [] : [{ label: t("sel.move"), icon: "folder" as const, action: () => startMove([...selection.set]) }]),
     ...(hasShard ? [{ label: t("sel.copyTo"), icon: "copy" as const, action: () => startCopy([...selection.set], []) }] : []),
     { label: t("sel.export"), icon: "download", action: () => exportSelected([...selection.set]) },
     { label: t("sel.makeGroup"), icon: "copy", action: makeGroup },
     ...(groups.list.length ? [{ label: t("sel.addToGroup"), icon: "plus" as const, action: () => (addingToGroup = [...selection.set]) }] : []),
     { label: t("sel.all"), icon: "checkSquare", action: () => selection.selectAll(ids) },
     { label: t("sel.clear"), icon: "x", action: () => selection.clear() },
-    { label: t("sel.delete"), icon: "trash", danger: true, action: () => (confirmDelete = [...selection.set]) },
+    ...(readOnlySelection ? [] : [{ label: t("sel.delete"), icon: "trash" as const, danger: true, action: () => (confirmDelete = [...selection.set]) }]),
   ]);
 
   // ---- rename / move (within the item's own source; shards included)
@@ -1205,7 +1217,9 @@
           <span class="grow tabular">{t("sel.count", { n: selection.set.size })}</span>
           <button class="btn sm ghost" onclick={() => selection.selectAll(ids)}><Icon name="checkSquare" size={14} />{t("sel.all")}</button>
           <button class="btn sm primary" onclick={() => setPanel(true)}><Icon name="info" size={14} />{t("sel.info")}</button>
-          <button class="btn sm danger" onclick={() => (confirmDelete = [...selection.set])}><Icon name="trash" size={14} />{t("sel.delete")}</button>
+          {#if !readOnlySelection}
+            <button class="btn sm danger" onclick={() => (confirmDelete = [...selection.set])}><Icon name="trash" size={14} />{t("sel.delete")}</button>
+          {/if}
         </div>
       {:else if compact && selection.folders.length > 0}
         <div class="selbar" transition:slide={{ y: -8 }}>
